@@ -375,6 +375,11 @@ export default function Dashboard({ user, onSignOut }) {
                   </div>
                 </div>
                 {sourceCaveat(symbol) && <p className="error" role="status" data-testid="prediction-source-caveat">{sourceCaveat(symbol)}</p>}
+                {prediction && (
+                  <p className="muted small-print" data-testid="prediction-freshness">
+                    Forecast generated {prediction.generated_at ? new Date(prediction.generated_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) + " IST" : "earlier"} using daily data as of {prediction.data_as_of || prediction.prediction_date}. Free market data can be delayed.
+                  </p>
+                )}
                 <button className="btn-primary" onClick={runPrediction} disabled={busy}>
                   {busy ? "Running model..." : "Run prediction"}
                 </button>

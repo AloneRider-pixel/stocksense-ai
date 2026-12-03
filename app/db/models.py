@@ -19,6 +19,10 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(512))
     full_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    # Account plan scaffolding for a future paid tier. No payment provider,
+    # checkout, or billing exists; every account is "free" and this column
+    # only records the plan label so entitlements can key off it later.
+    plan: Mapped[str] = mapped_column(String(32), default="free", server_default="free", nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

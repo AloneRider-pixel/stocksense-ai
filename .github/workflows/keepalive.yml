@@ -1,0 +1,25 @@
+name: Keep demo warm
+
+# Least privilege: this workflow only runs curl against public endpoints.
+permissions:
+  contents: read
+
+# Render's free tier sleeps a service after 15 minutes without traffic, and a
+# sleeping backend takes minutes to wake - long enough that someone opening the
+# demo link can give up. Pinging the public health endpoints on a schedule
+# keeps the free services warm at zero cost. This only ever calls public,
+# unauthenticated health endpoints; it sends no credentials and touches no
+# user data.
+on:
+  schedule:
+    - cron: "*/14 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping frontend
+        run: curl -fsS -o /dev/null -w "frontend %{http_code}\n" https://stocksense-ai-demo.onrender.com/
+      - name: Ping backend liveness
+        run: curl -fsS -o /dev/null -w "backend %{http_code}\n" https://stocksense-ai-zvo7.onrender.com/health/live

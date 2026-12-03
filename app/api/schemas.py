@@ -22,6 +22,11 @@ class PredictionResponse(BaseModel):
     model: str
     cached: bool = False
     persisted: bool = False
+    # Truthful labelling: the last data bar the forecast is based on, and the
+    # server time it was generated. Free feeds are delayed, so these let the
+    # UI state exactly what the forecast covers instead of implying live data.
+    data_as_of: date | None = None
+    generated_at: datetime | None = None
 
 
 class PredictionHistoryItem(BaseModel):

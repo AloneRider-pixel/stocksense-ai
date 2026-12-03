@@ -117,6 +117,58 @@ def test_predict_returns_prediction_and_persists(
     assert body["persisted"] is True
 
 
+def test_predict_rejects_stale_forecast(
+    client, auth_headers, stub_predictor, fake_cache, session_factory
+):
+    """A prediction whose outcome may already be stored must not be recorded."""
+    from datetime import date as date_type
+
+    from app.db.models import MarketBarRecord
+
+    headers, _ = auth_headers
+    session = session_factory()
+    session.add(
+        MarketBarRecord(
+            symbol="DEMO",
+            date=date_type(2025, 3, 3),
+            open=110.0,
+            high=112.0,
+            low=109.0,
+            close=111.0,
+            volume=1000,
+            source_provider="csv-sample",
+        )
+    )
+    session.commit()
+    session.close()
+
+    response = client.post(
+        "/api/v1/predict",
+        headers=headers,
+        json={"symbol": "DEMO", "history": history_payload()},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "STALE_FORECAST"
+
+
+def test_predict_labels_data_as_of_and_generated_at(
+    client, auth_headers, stub_predictor, fake_cache
+):
+    headers, _ = auth_headers
+
+    response = client.post(
+        "/api/v1/predict",
+        headers=headers,
+        json={"symbol": "DEMO", "history": history_payload()},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["data_as_of"] == "2025-02-12"
+    assert body["generated_at"] is not None
+
+
 def test_predict_serves_cached_result_on_repeat(
     client, auth_headers, stub_predictor, fake_cache
 ):
@@ -590,7 +642,7 @@ def test_prediction_history_includes_baseline_close(
     MarketDataRepository(session).upsert_many(
         [
             {
-                "date": date(2026, 1, 2),
+                "date": date(2025, 2, 12),
                 "symbol": "DEMO",
                 "open": 100,
                 "high": 102,
