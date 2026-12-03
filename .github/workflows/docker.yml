@@ -1,0 +1,66 @@
+name: Docker image
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stocksense-docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-smoke-test:
+    name: Build image and smoke test container
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: stocksense_smoke
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build image
+        run: docker build -t stocksense-api:ci .
+
+      - name: Run container (migrations, then uvicorn)
+        run: |
+          docker run -d --name api --network host \
+            -e ENVIRONMENT=development \
+            -e DATABASE_URL=postgresql+psycopg://postgres:postgres@127.0.0.1:5432/stocksense_smoke \
+            -e JWT_SECRET=ci-smoke-secret-not-for-production \
+            -e MARKET_DATA_PROVIDER=twelve_data \
+            stocksense-api:ci
+
+      - name: Smoke test endpoints
+        run: |
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8000/health/live >/dev/null 2>&1; then break; fi
+            sleep 3
+          done
+          curl -fsS http://127.0.0.1:8000/health/live
+          echo
+          curl -fsS http://127.0.0.1:8000/api/v1/health
+          echo
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/docs)
+          test "$code" = "200"
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/openapi.json)
+          test "$code" = "200"
+
+      - name: Container logs
+        if: always()
+        run: docker logs api 2>&1 | tail -80
