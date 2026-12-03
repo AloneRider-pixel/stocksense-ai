@@ -1,5 +1,9 @@
 name: Keep demo warm
 
+# Least privilege: this workflow only runs curl against public endpoints.
+permissions:
+  contents: read
+
 # Render's free tier sleeps a service after 15 minutes without traffic, and a
 # sleeping backend takes minutes to wake - long enough that someone opening the
 # demo link can give up. Pinging the public health endpoints on a schedule
