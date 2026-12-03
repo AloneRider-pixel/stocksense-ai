@@ -58,6 +58,9 @@ The demo serves real daily market data (Yahoo Finance for NSE equities, the NIFT
 - Reproducible sample-data evaluation and evidence verification.
 - India-first instrument registry: NIFTY 50 constituents, the NIFTY 50 index, spot gold/silver, and USD/INR, EUR/INR, GBP/INR pairs (INR, Asia/Kolkata, NSE holiday calendar).
 - Public accuracy endpoint and landing-page track record comparing live tracked forecasts against last-close persistence and the NIFTY 50 index over the same windows.
+- Forecast freshness guarantees: a prediction is rejected with `STALE_FORECAST` when stored data already covers a newer bar (a forecast can only be recorded before its outcome exists), and every prediction response carries `data_as_of` and `generated_at`, shown in the UI, so forecasts are always labelled with exactly what data they used.
+- Account plan scaffolding: every account carries a `plan` label (all `free` today). There is no payment provider, checkout, or billing; nothing is for sale. The column only gives a future paid tier a place to live.
+- Demo keep-alive: a scheduled GitHub Actions workflow (`.github/workflows/keepalive.yml`) pings the public frontend and backend health endpoints every 14 minutes so Render's free tier stays warm and the demo opens fast.
 - Walk-forward backtest view: long/flat model strategy vs buy-and-hold equity curve with max drawdown, assumptions disclosed.
 - Paper-trading wallet (simulated only): virtual INR cash, market orders filled at stored daily closes, positions with weighted-average cost, realized/unrealized P&L, and rejection codes for stale or missing prices. No real money, no broker, no live quotes.
 - Price alerts (simulated): crossing rules on stored daily closes with in-app notifications; no backfill of pre-existing history, no duplicate notifications on repeated or concurrent ingestion.

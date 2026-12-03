@@ -92,7 +92,7 @@ def test_upgrade_head_on_empty_database(scratch_db):
         assert expected in tables, f"missing table {expected}"
     with psycopg.connect(db_url.replace("+psycopg", "")) as conn:
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()
-    assert version[0] == "0008_align_legacy_defaults"
+    assert version[0] == "0009_account_plans"
 
 
 def test_upgrade_from_previous_production_head(scratch_db):

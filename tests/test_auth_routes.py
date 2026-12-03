@@ -88,6 +88,8 @@ def test_me_returns_authenticated_user(client, auth_headers):
     body = response.json()
     assert body["id"] == user.id
     assert body["email"] == "trader@example.com"
+    # Plan scaffolding: every account is free; no billing exists yet.
+    assert body["plan"] == "free"
 
 
 def test_me_requires_token(client):

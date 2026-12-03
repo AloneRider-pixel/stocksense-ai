@@ -618,6 +618,40 @@ def predict(
     symbol = _supported_symbol(request.symbol)
     history = [bar.model_dump() for bar in request.history]
     prediction_date = history[-1]["date"]
+
+    # Stale-forecast guard: a "forecast" is only meaningful before its outcome
+    # exists. If the database already holds a newer bar for this symbol, the
+    # next close may already be known, so recording this as a live forecast
+    # would pollute the scored track record. Refuse and ask for fresh data.
+    # If the check itself cannot run (database down), the prediction proceeds:
+    # reconciliation still only scores against strictly later bars.
+    stale_session = get_session()
+    try:
+        latest_bar_date = stale_session.scalar(
+            select(MarketBarRecord.date)
+            .where(MarketBarRecord.symbol == symbol)
+            .order_by(MarketBarRecord.date.desc())
+            .limit(1)
+        )
+    except SQLAlchemyError:
+        stale_session.rollback()
+        latest_bar_date = None
+    finally:
+        stale_session.close()
+    if latest_bar_date is not None and latest_bar_date > prediction_date:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "STALE_FORECAST",
+                "message": (
+                    f"The history sent for {symbol} ends on {prediction_date.isoformat()}, "
+                    f"but stored data already reaches {latest_bar_date.isoformat()}. "
+                    "A forecast can only be recorded before its outcome exists. "
+                    "Reload the latest price history and run the prediction again."
+                ),
+            },
+        )
+
     cache_key = predictor.cache_key(symbol, history)
 
     cached = cache.get(cache_key)
@@ -643,6 +677,8 @@ def predict(
         ) from exc
 
     result["prediction_date"] = prediction_date
+    result["data_as_of"] = prediction_date
+    result["generated_at"] = datetime.now(timezone.utc).isoformat()
     cache.set(cache_key, result)
 
     persisted = False

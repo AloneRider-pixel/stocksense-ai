@@ -116,7 +116,7 @@ def test_empty_database_upgrades_to_head(scratch_db):
     _, db_url = scratch_db
     result = _migrate(db_url)
     assert result.returncode == 0, result.stderr
-    assert _versions(db_url) == ["0008_align_legacy_defaults"]
+    assert _versions(db_url) == ["0009_account_plans"]
     assert LEGACY_TABLES | V2_TABLES <= _tables(db_url)
 
 
@@ -141,7 +141,7 @@ def test_exact_legacy_schema_is_adopted_and_data_preserved(scratch_db):
 
     result = _migrate(db_url)
     assert result.returncode == 0, result.stderr
-    assert _versions(db_url) == ["0008_align_legacy_defaults"]
+    assert _versions(db_url) == ["0009_account_plans"]
     tables = _tables(db_url)
     assert LEGACY_TABLES | V2_TABLES <= tables
     with psycopg.connect(db_url.replace("+psycopg", "")) as conn:
@@ -158,7 +158,7 @@ def test_adoption_is_idempotent_on_restart(scratch_db):
     assert _migrate(db_url).returncode == 0
     second = _migrate(db_url)
     assert second.returncode == 0, second.stderr
-    assert _versions(db_url) == ["0008_align_legacy_defaults"]
+    assert _versions(db_url) == ["0009_account_plans"]
 
 
 def test_drifted_legacy_schema_fails_closed(scratch_db):
@@ -212,7 +212,7 @@ def test_empty_version_table_treated_as_unversioned(scratch_db):
 
     result = _migrate(db_url)
     assert result.returncode == 0, result.stderr
-    assert _versions(db_url) == ["0008_align_legacy_defaults"]
+    assert _versions(db_url) == ["0009_account_plans"]
     assert V2_TABLES <= _tables(db_url)
 
 
@@ -232,7 +232,7 @@ def test_versioned_database_upgrades_without_gate(scratch_db):
     )
     result = _migrate(db_url)
     assert result.returncode == 0, result.stderr
-    assert _versions(db_url) == ["0008_align_legacy_defaults"]
+    assert _versions(db_url) == ["0009_account_plans"]
     assert V2_TABLES <= _tables(db_url)
 
 
@@ -246,7 +246,7 @@ def test_failed_adoption_can_be_retried_after_fix(scratch_db):
         conn.execute("ALTER TABLE users ADD COLUMN full_name varchar(120)")
     result = _migrate(db_url)
     assert result.returncode == 0, result.stderr
-    assert _versions(db_url) == ["0008_align_legacy_defaults"]
+    assert _versions(db_url) == ["0009_account_plans"]
 
 
 def test_concurrent_adoption_is_serialized(scratch_db):
@@ -267,7 +267,7 @@ def test_concurrent_adoption_is_serialized(scratch_db):
         results = list(pool.map(_migrate, [db_url, db_url]))
     for result in results:
         assert result.returncode == 0, result.stderr
-    assert _versions(db_url) == ["0008_align_legacy_defaults"]
+    assert _versions(db_url) == ["0009_account_plans"]
     assert V2_TABLES <= _tables(db_url)
     with psycopg.connect(db_url.replace("+psycopg", "")) as conn:
         assert conn.execute("SELECT count(*) FROM users").fetchone()[0] == 1
@@ -364,7 +364,7 @@ def test_0007_creates_watchlist_for_migration_only_databases(scratch_db):
     result = _migrate(db_url)
     assert result.returncode == 0, result.stderr
     assert "watchlist_items" in _tables(db_url)
-    assert _versions(db_url) == ["0008_align_legacy_defaults"]
+    assert _versions(db_url) == ["0009_account_plans"]
 
 
 def test_0007_fails_loudly_on_drifted_watchlist(scratch_db):
