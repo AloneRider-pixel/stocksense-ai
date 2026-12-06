@@ -42,19 +42,44 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const warmTimer = useRef(null);
 
   useEffect(() => {
+    let cancelled = false;
+    let attempts = 0;
+    const MAX_ATTEMPTS = 50; // about 8 minutes at 10 s spacing
     warmTimer.current = setTimeout(() => setWarming(true), 3000);
-    const done = () => {
+    const finish = () => {
       clearTimeout(warmTimer.current);
       setWarming(false);
       setLoaded(true);
     };
-    api("/public/market-overview")
-      .then(setOverview)
-      .catch(() => setOverview(null))
-      .finally(done);
-    api("/public/accuracy").then(setAccuracy).catch(() => setAccuracy(null));
-    api("/public/predictions/latest").then(setLatest).catch(() => setLatest(null));
-    return () => clearTimeout(warmTimer.current);
+    // The free-tier backend can answer 503 (BOOTSTRAP_UNAVAILABLE) or time out for
+    // several minutes after idle. Retry quietly instead of showing an empty page.
+    const loadAll = () => {
+      attempts += 1;
+      api("/public/market-overview")
+        .then((data) => {
+          if (cancelled) return;
+          setOverview(data);
+          finish();
+          api("/public/accuracy").then((d) => !cancelled && setAccuracy(d)).catch(() => setAccuracy(null));
+          api("/public/predictions/latest").then((d) => !cancelled && setLatest(d)).catch(() => setLatest(null));
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          const starting = err.status === 503 || err.name === "TimeoutError" || err.name === "AbortError" || err.name === "TypeError";
+          if (starting && attempts < MAX_ATTEMPTS) {
+            setWarming(true);
+            warmTimer.current = setTimeout(loadAll, 10000);
+          } else {
+            setOverview(null);
+            finish();
+          }
+        });
+    };
+    loadAll();
+    return () => {
+      cancelled = true;
+      clearTimeout(warmTimer.current);
+    };
   }, []);
 
   const predictions = latest?.predictions || [];
@@ -63,7 +88,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const scored = overall.evaluated_predictions || 0;
 
   const stats = [
-    { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: "reconciled vs real closes" },
+    { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: scored > 0 && scored < 30 ? "too few to judge accuracy yet" : "reconciled vs real closes" },
     { label: "Pooled model hit rate", value: overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : null, hint: "all scored symbols and versions" },
     { label: "Pooled mean absolute error", value: overall.mae != null ? Number(overall.mae).toFixed(2) : null, hint: "may mix price units; not per-symbol accuracy" },
     { label: "Naive baseline hit rate", value: overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : null, hint: "always-up guess, same period" },
@@ -104,7 +129,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         {demoBusy && <p className="warmup-note" role="status">Connecting to the demo. A sleeping server can take several minutes to start. This does not run a forecast.</p>}
         {demoError && <div className="error" role="alert">{demoError}</div>}
         {warming && (
-          <p className="warmup-note">Market data is taking longer to load. The server may be starting; this can take several minutes.</p>
+          <p className="warmup-note">The server is waking up (free hosting, can take about 5 minutes after idle). Retrying automatically, no need to refresh.</p>
         )}
 
         <div className="ticker-strip">
@@ -147,7 +172,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
             if (notes.length) return notes.join(" · ");
             return overview?.data_source
               ? "Market data · " + overview.data_source + " · may be delayed"
-              : "No market data loaded yet";
+              : warming ? "Waiting for the server to start" : "No market data loaded yet";
           })()}
         </p>
       </header>
