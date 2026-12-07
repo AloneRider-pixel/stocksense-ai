@@ -2,6 +2,33 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { GITHUB_URL, IS_DEMO } from "../config";
 import Brand from "./Brand";
+import bundled from "../data/lastGood.json";
+
+const CACHE_KEY = "stocksense_last_good_v1";
+
+// Last good public data: the newer of (a) what this browser saved on a previous
+// visit and (b) the snapshot committed with the app. Both carry the time they
+// were taken, and the page labels them as saved copies until live data arrives.
+function readSaved() {
+  let local = null;
+  try {
+    local = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+  } catch {
+    local = null;
+  }
+  const ok = (x) => x && x.saved_at && x.overview;
+  if (ok(local) && (!ok(bundled) || local.saved_at > bundled.saved_at)) return local;
+  return ok(bundled) ? bundled : null;
+}
+
+function writeSaved(part) {
+  try {
+    const prev = JSON.parse(localStorage.getItem(CACHE_KEY) || "null") || {};
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ ...prev, ...part, saved_at: new Date().toISOString() }));
+  } catch {
+    /* storage unavailable: skip saving */
+  }
+}
 
 const STEPS = [
   {
@@ -34,9 +61,12 @@ function fmtPct(v, signed = true) {
 }
 
 export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoError }) {
-  const [overview, setOverview] = useState(null);
-  const [accuracy, setAccuracy] = useState(null);
-  const [latest, setLatest] = useState(null);
+  const [saved] = useState(readSaved);
+  const [overview, setOverview] = useState(saved ? saved.overview : null);
+  const [accuracy, setAccuracy] = useState(saved ? saved.accuracy || null : null);
+  const [latest, setLatest] = useState(saved ? saved.latest || null : null);
+  const [live, setLive] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const [warming, setWarming] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const warmTimer = useRef(null);
@@ -59,9 +89,11 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         .then((data) => {
           if (cancelled) return;
           setOverview(data);
+          setLive(true);
+          writeSaved({ overview: data });
           finish();
-          api("/public/accuracy").then((d) => !cancelled && setAccuracy(d)).catch(() => setAccuracy(null));
-          api("/public/predictions/latest").then((d) => !cancelled && setLatest(d)).catch(() => setLatest(null));
+          api("/public/accuracy").then((d) => { if (!cancelled) { setAccuracy(d); writeSaved({ accuracy: d }); } }).catch(() => {});
+          api("/public/predictions/latest").then((d) => { if (!cancelled) { setLatest(d); writeSaved({ latest: d }); } }).catch(() => {});
         })
         .catch((err) => {
           if (cancelled) return;
@@ -70,7 +102,8 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
             setWarming(true);
             warmTimer.current = setTimeout(loadAll, 10000);
           } else {
-            setOverview(null);
+            // Keep any saved copy on screen; only clear when there is nothing saved.
+            if (!saved) setOverview(null);
             finish();
           }
         });
@@ -82,6 +115,8 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
     };
   }, []);
 
+  const showingSaved = !live && saved != null && overview === saved.overview;
+  const savedOn = saved ? String(saved.saved_at).slice(0, 10) : "";
   const predictions = latest?.predictions || [];
   const fallbackSymbols = overview?.symbols || [];
   const overall = accuracy?.overall || {};
@@ -129,14 +164,21 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         {demoBusy && <p className="warmup-note" role="status">Connecting to the demo. A sleeping server can take several minutes to start. This does not run a forecast.</p>}
         {demoError && <div className="error" role="alert">{demoError}</div>}
         {warming && (
-          <p className="warmup-note">The server is waking up (free hosting, can take about 5 minutes after idle). Retrying automatically, no need to refresh.</p>
+          <p className="warmup-note" role="status">
+            {showingSaved
+              ? `Showing a saved copy from ${savedOn} while the live server wakes up (free hosting, can take about 5 minutes after idle). It updates by itself, no need to refresh.`
+              : "The server is waking up (free hosting, can take about 5 minutes after idle). Retrying automatically, no need to refresh."}
+          </p>
+        )}
+        {!warming && showingSaved && loaded && (
+          <p className="warmup-note" role="status">Live data could not be loaded. Showing a saved copy from {savedOn}.</p>
         )}
 
         <div className="ticker-strip">
           {!loaded && predictions.length === 0 && fallbackSymbols.length === 0 &&
             [0, 1, 2, 3].map((i) => <div className="ticker-card skeleton" key={i} />)}
           {predictions.length > 0
-            ? predictions.map((p) => (
+            ? (showAll ? predictions : predictions.slice(0, 12)).map((p) => (
                 <div className="ticker-card" key={p.symbol}>
                   <span className="ticker-symbol">{p.symbol}</span>
                   <strong>{fmtPct(p.expected_change_pct)}</strong>
@@ -157,6 +199,11 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
                 </div>
               ))}
         </div>
+        {predictions.length > 12 && (
+          <button className="btn-ghost" onClick={() => setShowAll((v) => !v)}>
+            {showAll ? "Show fewer" : `Show all ${predictions.length} stored forecasts`}
+          </button>
+        )}
         <p className="ticker-source">
           {(() => {
             const sampleNote = overview?.is_sample_data
@@ -165,13 +212,14 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
                 ? "Includes sample data (not live market data)"
                 : null;
             const notes = [sampleNote, overview?.has_unrecognized_source ? "Includes an unrecognized data source tag (unverified)" : null].filter(Boolean);
+            const savedTag = showingSaved ? "Saved copy from " + savedOn + " · " : "";
             if (predictions.length > 0) {
-              const base = "Latest stored forecasts · may include pending and scored records";
+              const base = savedTag + "Latest stored forecasts · may include pending and scored records";
               return notes.length ? base + " · " + notes.join(" · ") : base;
             }
             if (notes.length) return notes.join(" · ");
             return overview?.data_source
-              ? "Market data · " + overview.data_source + " · may be delayed"
+              ? savedTag + "Market data · " + overview.data_source + " · may be delayed"
               : warming ? "Waiting for the server to start" : "No market data loaded yet";
           })()}
         </p>
