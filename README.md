@@ -201,6 +201,7 @@ This is a personal research and engineering project. It is not investment advice
 - [Architecture](docs/architecture.md)
 - [Model evaluation](docs/model-evaluation.md)
 - [Testing](docs/testing.md)
+- [Benchmarks and measured results](docs/benchmarks.md)
 - [Security](docs/security.md)
 - [Operations](docs/operations.md)
 - [Deployment](docs/deployment.md)
