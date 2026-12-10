@@ -118,11 +118,12 @@ A credible model-quality claim should include:
 
 ## Verified results
 
-Local recheck on 2026-11-13: base commit `a765e44` with the dependency changes from PRs #94-96 (Python 3.12.15). These are local test results, not a claim about the deployed service. Commands are in [Verification](#verification).
+Local recheck on 2026-12-10: base commit `c3c340b` (Python 3.12.16). These are local test results, not a claim about the deployed service. Commands are in [Verification](#verification).
 
 **Test suite**
-- 245 passed, 23 skipped (PostgreSQL-gated integration tests), 0 failed, ~28 seconds.
-- Local coverage without the PostgreSQL-gated paths: 83.38% of 3,237 statements. CI provisions PostgreSQL and enforces >=85% coverage.
+- 419 passed, 23 skipped (PostgreSQL-gated integration tests), 0 failed, ~30 seconds. The run excludes `tests/test_startup_timing_study.py`, which spends over 25 seconds measuring startup timing and is not part of the pass/fail count.
+- Local coverage without the PostgreSQL-gated paths: 90% of 3,707 statements (389 missed). CI provisions PostgreSQL and enforces >=85% coverage.
+- For comparison, the same command on the parent commit gave 386 passed and 86% coverage.
 
 **Sample benchmark** (deterministic fixture - reproducibility evidence, not live forecast accuracy or financial performance)
 - Dataset: `data/sample_prices.csv` (180 rows; 140 scored rows across 5 walk-forward folds). The verifier checks the dataset hash against the generated metrics; it does not enforce a fixed historical digest, so regenerating the dataset and metrics requires reviewing these published results again.
