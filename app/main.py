@@ -82,8 +82,14 @@ app = FastAPI(
 async def bootstrap_guard(request: Request, call_next):
     status = getattr(request.app.state, "bootstrap_status", "ready")
     path = request.url.path
+    # Read-only evidence routes serve stored rows from the database, so they
+    # answer correctly while market data and models are still warming up. A
+    # visitor opening the demo should see the track record, not a 503.
     exempt = path.startswith("/api/v1/auth/") or path in {
-        "/api/v1/data-health", "/api/v1/health",
+        "/api/v1/data-health",
+        "/api/v1/health",
+        "/api/v1/public/accuracy",
+        "/api/v1/public/predictions/latest",
     }
     if status != "ready" and path.startswith("/api/v1/") and not exempt and request.method != "OPTIONS":
         message = (
