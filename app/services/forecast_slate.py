@@ -35,7 +35,7 @@ from datetime import date, datetime, timedelta, timezone
 from contextlib import contextmanager
 
 from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -325,6 +325,10 @@ def _run_slate(
         pending.append(
             PredictionRecord(
                 user_id=SLATE_USER_ID,
+                # Unique per (symbol, basis session): a model change must not let
+                # the same session count twice in the public record. The model
+                # version stays on the row as metadata.
+                slate_key=f"{symbol}:{basis.isoformat()}",
                 symbol=symbol,
                 prediction_date=basis,
                 predicted_close=float(result["predicted_close"]),
@@ -342,17 +346,31 @@ def _run_slate(
             }
         )
 
+    stored = 0
     if pending:
         try:
             session.add_all(pending)
             session.commit()
+            stored = len(pending)
+        except IntegrityError:
+            # Another run committed one of these keys between our check and our
+            # commit. Fall back to per-row inserts so the conflict costs one row,
+            # not the whole slate.
+            session.rollback()
+            for record in pending:
+                try:
+                    session.add(record)
+                    session.commit()
+                    stored += 1
+                except IntegrityError:
+                    session.rollback()
+                    skip(record.symbol, SKIP_DUPLICATE, "unique slate key")
         except SQLAlchemyError as exc:
             session.rollback()
             logger.exception("forecast slate: storing the slate failed")
             summary["error"] = type(exc).__name__
-            pending = []
 
-    summary["stored"] = len(pending)
+    summary["stored"] = stored
     summary["skipped"] = skipped
     summary["symbols"] = outcomes
     return summary
