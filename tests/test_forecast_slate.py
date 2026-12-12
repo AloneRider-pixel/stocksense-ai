@@ -290,3 +290,68 @@ def test_a_conflicting_key_costs_one_row_not_the_slate(session_factory):
     assert summary["skipped"][SKIP_DUPLICATE] == 1
     keys = sorted(row.slate_key for row in _slate_rows(session))
     assert keys == [f"INFY:{LAST_BAR.isoformat()}", f"RELIANCE:{LAST_BAR.isoformat()}"]
+
+
+def test_target_session_is_the_next_trading_day(session_factory):
+    """A Friday basis forecasts Monday, and the row says so."""
+    session = session_factory()
+    _seed(session, "INFY")  # ends Friday 2026-12-11
+
+    generate_daily_slate(
+        session, now=SATURDAY_MORNING, predictor=StubPredictor(), symbols=["INFY"]
+    )
+
+    row = _slate_rows(session)[0]
+    assert row.prediction_date == date(2026, 12, 11)
+    assert row.target_date == date(2026, 12, 14)
+
+
+def test_target_session_skips_a_listed_nse_holiday(session_factory):
+    """Christmas Day is listed, so a Thursday basis targets Monday the 28th."""
+    session = session_factory()
+    _seed(session, "INFY", end=date(2026, 12, 24))
+
+    generate_daily_slate(
+        session,
+        now=datetime(2026, 12, 24, 22, 45, tzinfo=IST),
+        predictor=StubPredictor(),
+        symbols=["INFY"],
+    )
+
+    row = _slate_rows(session)[0]
+    assert row.prediction_date == date(2026, 12, 24)
+    assert row.target_date == date(2026, 12, 28)
+
+
+def test_an_uncovered_calendar_year_fails_closed(session_factory):
+    """The static list stops at 2026, so a 2027 target is refused, not guessed."""
+    session = session_factory()
+    _seed(session, "INFY", end=date(2026, 12, 31))
+
+    summary = generate_daily_slate(
+        session,
+        now=datetime(2026, 12, 31, 22, 45, tzinfo=IST),
+        predictor=StubPredictor(),
+        symbols=["INFY"],
+    )
+
+    assert summary["stored"] == 0
+    assert summary["skipped"][forecast_slate.SKIP_CALENDAR_UNCOVERED] == 1
+    assert _slate_rows(session) == []
+
+
+def test_a_closed_target_session_is_not_forecast(session_factory):
+    """Delayed data cannot turn a past close into a new forecast."""
+    session = session_factory()
+    _seed(session, "INFY", end=date(2026, 12, 14))  # Tuesday's bar never arrived
+
+    summary = generate_daily_slate(
+        session,
+        now=datetime(2026, 12, 15, 17, 0, tzinfo=IST),  # Tuesday, after its 16:00 close
+        predictor=StubPredictor(),
+        symbols=["INFY"],
+    )
+
+    assert summary["stored"] == 0
+    assert summary["skipped"][forecast_slate.SKIP_TARGET_CLOSED] == 1
+    assert _slate_rows(session) == []
