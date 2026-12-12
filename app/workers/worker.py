@@ -26,8 +26,8 @@ def _cron_jobs() -> list:
         jobs.append(
             cron(
                 generate_forecast_slate,
-                hour=settings.forecast_slate_hour,
-                minute=settings.forecast_slate_minute,
+                hour=settings.forecast_slate_hour_utc,
+                minute=settings.forecast_slate_minute_utc,
                 max_tries=3,
                 timeout=900,
             )
@@ -46,3 +46,4 @@ class WorkerSettings:
 
 if __name__ == "__main__":
     Worker(WorkerSettings).run()
+
