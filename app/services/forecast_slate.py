@@ -32,7 +32,9 @@ from __future__ import annotations
 import logging
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import select
+from contextlib import contextmanager
+
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -62,6 +64,33 @@ SKIP_STALE = "stale_input"
 SKIP_NOT_SETTLED = "basis_not_settled"
 SKIP_OUTCOME_KNOWN = "outcome_known"
 SKIP_MODEL_ERROR = "model_error"
+SKIP_RUN_IN_PROGRESS = "run_in_progress"
+
+# Arbitrary but stable advisory-lock key ("SSLT"): one slate at a time.
+SLATE_LOCK_KEY = 0x53534C54
+
+
+@contextmanager
+def _slate_run_lock(session: Session):
+    """Serialize overlapping slate runs on Postgres; a no-op elsewhere.
+
+    The duplicate check alone cannot stop two workers that start at the same
+    instant: both look, both see nothing, both insert. A session-scoped
+    advisory lock makes the second run wait its turn or stand down, so the
+    duplicate check is always looking at a finished run's rows.
+    """
+    bind = session.get_bind()
+    dialect = getattr(getattr(bind, "dialect", None), "name", "")
+    if dialect != "postgresql":
+        yield True
+        return
+    acquired = bool(session.scalar(select(func.pg_try_advisory_lock(SLATE_LOCK_KEY))))
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            session.scalar(select(func.pg_try_advisory_unlock(SLATE_LOCK_KEY)))
+
 
 
 def slate_symbol_list(symbols: list[str] | None = None) -> list[str]:
@@ -170,6 +199,34 @@ def generate_daily_slate(
     predictor: object | None = None,
     symbols: list[str] | None = None,
 ) -> dict[str, object]:
+    """Build one day's forward forecast slate, one run at a time.
+
+    Overlapping runs never both store: the second one either waits for the
+    lock or returns without writing.
+    """
+    clock = now or datetime.now(timezone.utc)
+    if clock.tzinfo is None:
+        clock = clock.replace(tzinfo=timezone.utc)
+    with _slate_run_lock(session) as acquired:
+        if not acquired:
+            logger.info("forecast slate: another run holds the lock, standing down")
+            return {
+                "slate_date": max_eligible_bar_date(clock).isoformat(),
+                "considered": len(slate_symbol_list(symbols)),
+                "stored": 0,
+                "skipped": {SKIP_RUN_IN_PROGRESS: 1},
+                "symbols": [],
+            }
+        return _run_slate(session, clock=clock, predictor=predictor, symbols=symbols)
+
+
+def _run_slate(
+    session: Session,
+    *,
+    clock: datetime,
+    predictor: object | None,
+    symbols: list[str] | None,
+) -> dict[str, object]:
     """Build one day's forward forecast slate and store it.
 
     Returns a summary: the slate's trading day, how many symbols were
@@ -177,9 +234,6 @@ def generate_daily_slate(
     outcome. A model failure for one symbol is recorded and skipped; it
     never aborts the slate.
     """
-    clock = now or datetime.now(timezone.utc)
-    if clock.tzinfo is None:
-        clock = clock.replace(tzinfo=timezone.utc)
     eligible = max_eligible_bar_date(clock)
 
     wanted = slate_symbol_list(symbols)
