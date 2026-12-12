@@ -230,3 +230,63 @@ def test_overlapping_runs_cannot_both_store(session_factory, monkeypatch):
         session, now=SATURDAY_MORNING, predictor=StubPredictor(), symbols=["INFY"]
     )
     assert after["stored"] == 1
+
+
+def test_slate_key_is_unique_per_symbol_and_session(session_factory):
+    """A model change cannot make the same session count twice."""
+    session = session_factory()
+    _seed(session, "INFY")
+
+    first = generate_daily_slate(
+        session, now=SATURDAY_MORNING, predictor=StubPredictor(), symbols=["INFY"]
+    )
+    assert first["stored"] == 1
+
+    class NewModelPredictor(StubPredictor):
+        def predict(self, *, symbol: str, history: list[dict]) -> dict[str, object]:
+            out = super().predict(symbol=symbol, history=history)
+            out["model"] = "stub-model-v2"
+            return out
+
+    # Same session, different model version: the key is the same, so nothing new
+    # is stored even though the model label changed.
+    second = generate_daily_slate(
+        session, now=SATURDAY_MORNING, predictor=NewModelPredictor(), symbols=["INFY"]
+    )
+    assert second["stored"] == 0
+    rows = _slate_rows(session)
+    assert len(rows) == 1
+    assert rows[0].slate_key == f"INFY:{LAST_BAR.isoformat()}"
+
+
+def test_a_conflicting_key_costs_one_row_not_the_slate(session_factory):
+    """A row that loses the unique-key race is skipped; the rest still commit."""
+    session = session_factory()
+    _seed(session, "INFY")
+    _seed(session, "RELIANCE")
+    # Simulate another run having committed INFY's key while we were predicting.
+    session.add(
+        PredictionRecord(
+            user_id=None,
+            slate_key=f"INFY:{LAST_BAR.isoformat()}",
+            symbol="INFY",
+            prediction_date=LAST_BAR,
+            predicted_close=1.0,
+            expected_change_pct=0.0,
+            model="other-run",
+            cached=False,
+        )
+    )
+    session.commit()
+
+    summary = generate_daily_slate(
+        session,
+        now=SATURDAY_MORNING,
+        predictor=StubPredictor(),
+        symbols=["INFY", "RELIANCE"],
+    )
+
+    assert summary["stored"] == 1
+    assert summary["skipped"][SKIP_DUPLICATE] == 1
+    keys = sorted(row.slate_key for row in _slate_rows(session))
+    assert keys == [f"INFY:{LAST_BAR.isoformat()}", f"RELIANCE:{LAST_BAR.isoformat()}"]
