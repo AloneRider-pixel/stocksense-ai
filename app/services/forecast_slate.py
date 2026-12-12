@@ -1,0 +1,304 @@
+"""Bounded daily forecast slate.
+
+The public track record is only worth reading if the forecasts behind it
+were recorded before their outcome existed, for a known set of symbols, on
+a schedule nobody had to trigger by hand. This module builds that slate in
+the worker, off the request path: one forward forecast per symbol per
+completed trading day, stored against no user.
+
+Rules, in the order they are applied:
+
+- Bounded. At most ``forecast_slate_max_symbols`` symbols are considered in
+  one run, and each run stores at most one row per symbol.
+- Supported only. A symbol must be a registered NSE equity; anything else
+  (index, metal, currency, foreign listing) is skipped, not coerced.
+- Final bars only. The basis bar is the latest close that is eligible for
+  the server clock (Asia/Kolkata, 16:00 IST settle buffer), and a bar that
+  is still running is never used.
+- Fresh only. A symbol whose latest eligible bar lags the slate's trading
+  day is skipped rather than forecast from stale data.
+- Before the outcome. A forecast is refused when a completed bar already
+  exists after the basis bar: that outcome is known, so the row would not
+  be a forward forecast.
+- Idempotent. One slate row per (symbol, basis date); a re-run, a retry or
+  a duplicate cron fire stores nothing new.
+
+Nothing here calls a provider, and nothing here touches a user's own
+predictions: slate rows carry ``user_id = NULL``.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.db.models import MarketBarRecord, PredictionRecord
+from app.db.repository import MarketDataRepository
+from app.market_data.symbols import (
+    UnsupportedSymbolError,
+    describe_symbol,
+    has_unsupported_exchange_suffix,
+)
+from app.services.bar_eligibility import max_eligible_bar_date
+
+logger = logging.getLogger(__name__)
+
+SLATE_USER_ID: int | None = None  # the slate belongs to no user
+HISTORY_LIMIT = 500
+MIN_FEATURE_BARS = 11  # build_prediction_features refuses fewer than this
+DUPLICATE_LOOKBACK_DAYS = 30
+
+STORED = "stored"
+SKIP_DUPLICATE = "duplicate"
+SKIP_UNSUPPORTED = "unsupported_symbol"
+SKIP_NO_HISTORY = "no_history"
+SKIP_SHORT_HISTORY = "insufficient_history"
+SKIP_STALE = "stale_input"
+SKIP_NOT_SETTLED = "basis_not_settled"
+SKIP_OUTCOME_KNOWN = "outcome_known"
+SKIP_MODEL_ERROR = "model_error"
+
+
+def slate_symbol_list(symbols: list[str] | None = None) -> list[str]:
+    """The symbols this run may consider, capped and de-duplicated.
+
+    ``forecast_slate_symbols`` wins when set; otherwise the configured
+    market-data list is used. Either way the list is upper-cased, ordered
+    as configured and cut to ``forecast_slate_max_symbols``.
+    """
+    if symbols is not None:
+        source = [str(value).strip().upper() for value in symbols if str(value).strip()]
+    else:
+        configured = [
+            value.strip().upper()
+            for value in settings.forecast_slate_symbols.split(",")
+            if value.strip()
+        ]
+        source = configured or settings.market_data_symbol_list
+
+    cap = max(0, int(settings.forecast_slate_max_symbols))
+    ordered: list[str] = []
+    for symbol in source:
+        if symbol not in ordered:
+            ordered.append(symbol)
+    return ordered[:cap]
+
+
+def _nse_equity(symbol: str) -> bool:
+    """True when the symbol is a registered NSE equity the models cover."""
+    if has_unsupported_exchange_suffix(symbol):
+        return False
+    try:
+        info = describe_symbol(symbol)
+    except UnsupportedSymbolError:
+        return False
+    return info.exchange == "NSE" and info.asset_class == "equity" and not info.is_index
+
+
+def _history(session: Session, symbol: str, clock: datetime) -> list[MarketBarRecord]:
+    """Stored bars that are not currently open, newest last."""
+    return MarketDataRepository(session).list_history_excluding_open_session(
+        symbol, limit=HISTORY_LIMIT, now=clock
+    )
+
+
+def _is_completed(row: MarketBarRecord, clock: datetime) -> bool:
+    """Whether this stored bar is a completed close for the given clock.
+
+    Same exchange-aware rule ingestion and the wallet use, with the clock
+    injected so the slate can be reasoned about (and tested) at a fixed time.
+    """
+    from app.market_data.base import MarketBar, drop_incomplete_bars
+
+    try:
+        info = describe_symbol(row.symbol)
+    except UnsupportedSymbolError:
+        return False
+    stamp = MarketBar(
+        date=row.date.isoformat(),
+        symbol=row.symbol,
+        open=0.0,
+        high=0.0,
+        low=0.0,
+        close=0.0,
+        volume=0,
+    )
+    return bool(
+        drop_incomplete_bars(
+            [stamp], exchange=info.exchange, timezone_name=info.timezone, now=clock
+        )
+    )
+
+
+def _completed_bar_after(
+    session: Session, symbol: str, basis: date, clock: datetime
+) -> MarketBarRecord | None:
+    """The first bar after ``basis`` that is a completed close, if any."""
+    rows = list(
+        session.scalars(
+            select(MarketBarRecord)
+            .where(MarketBarRecord.symbol == symbol, MarketBarRecord.date > basis)
+            .order_by(MarketBarRecord.date.asc())
+        ).all()
+    )
+    for row in rows:
+        if _is_completed(row, clock):
+            return row
+    return None
+
+
+def _existing_slate_dates(session: Session, symbols: list[str], since: date) -> set[tuple[str, date]]:
+    rows = session.execute(
+        select(PredictionRecord.symbol, PredictionRecord.prediction_date).where(
+            PredictionRecord.user_id.is_(None),
+            PredictionRecord.prediction_date >= since,
+            PredictionRecord.symbol.in_(symbols) if symbols else False,
+        )
+    ).all()
+    return {(symbol, day) for symbol, day in rows}
+
+
+def generate_daily_slate(
+    session: Session,
+    *,
+    now: datetime | None = None,
+    predictor: object | None = None,
+    symbols: list[str] | None = None,
+) -> dict[str, object]:
+    """Build one day's forward forecast slate and store it.
+
+    Returns a summary: the slate's trading day, how many symbols were
+    considered and stored, a per-reason skip count and the per-symbol
+    outcome. A model failure for one symbol is recorded and skipped; it
+    never aborts the slate.
+    """
+    clock = now or datetime.now(timezone.utc)
+    if clock.tzinfo is None:
+        clock = clock.replace(tzinfo=timezone.utc)
+    eligible = max_eligible_bar_date(clock)
+
+    wanted = slate_symbol_list(symbols)
+    min_bars = max(MIN_FEATURE_BARS, int(settings.forecast_slate_min_history))
+
+    summary: dict[str, object] = {
+        "slate_date": eligible.isoformat(),
+        "considered": len(wanted),
+        "stored": 0,
+        "skipped": {},
+        "symbols": [],
+    }
+    outcomes: list[dict[str, object]] = []
+    skipped: dict[str, int] = {}
+
+    def skip(symbol: str, reason: str, detail: str = "") -> None:
+        skipped[reason] = skipped.get(reason, 0) + 1
+        outcomes.append({"symbol": symbol, "status": reason, "detail": detail})
+
+    # First pass: supported symbols and the latest eligible close each one has.
+    candidates: list[tuple[str, list[MarketBarRecord]]] = []
+    for symbol in wanted:
+        if not _nse_equity(symbol):
+            skip(symbol, SKIP_UNSUPPORTED)
+            continue
+        rows = _history(session, symbol, clock)
+        if not rows:
+            skip(symbol, SKIP_NO_HISTORY)
+            continue
+        candidates.append((symbol, rows))
+
+    settled_bases = [rows[-1].date for _, rows in candidates if rows[-1].date <= eligible]
+    reference_date = max(settled_bases, default=None)
+
+    existing = (
+        _existing_slate_dates(session, [symbol for symbol, _ in candidates], eligible - timedelta(days=DUPLICATE_LOOKBACK_DAYS))
+        if candidates
+        else set()
+    )
+
+    model = predictor
+    if model is None and candidates:
+        from app.services.predictor import Predictor
+
+        model = Predictor()
+
+    pending: list[PredictionRecord] = []
+    for symbol, rows in candidates:
+        basis = rows[-1].date
+        if basis > eligible:
+            # The vendor already returned a bar our own settle rule does not
+            # treat as final yet (NSE prints its close at 15:30 IST, the slate
+            # waits until 16:00). Forecasting from the previous close would be
+            # forecasting an outcome that has already happened.
+            skip(symbol, SKIP_NOT_SETTLED, f"basis {basis.isoformat()} after {eligible.isoformat()}")
+            continue
+        if reference_date is not None and basis < reference_date:
+            skip(symbol, SKIP_STALE, f"basis {basis.isoformat()} behind {reference_date.isoformat()}")
+            continue
+        if len(rows) < min_bars:
+            skip(symbol, SKIP_SHORT_HISTORY, f"{len(rows)} bars")
+            continue
+        if (symbol, basis) in existing:
+            skip(symbol, SKIP_DUPLICATE, basis.isoformat())
+            continue
+        completed = _completed_bar_after(session, symbol, basis, clock)
+        if completed is not None:
+            skip(symbol, SKIP_OUTCOME_KNOWN, f"completed bar {completed.date.isoformat()}")
+            continue
+
+        history = [
+            {
+                "date": row.date.isoformat(),
+                "open": row.open,
+                "high": row.high,
+                "low": row.low,
+                "close": row.close,
+                "volume": row.volume,
+            }
+            for row in rows
+        ]
+        try:
+            result = model.predict(symbol=symbol, history=history)  # type: ignore[union-attr]
+        except Exception as exc:  # noqa: BLE001 - one symbol must not abort the slate
+            logger.warning("forecast slate: model failed for %s: %s", symbol, exc)
+            skip(symbol, SKIP_MODEL_ERROR, type(exc).__name__)
+            continue
+
+        pending.append(
+            PredictionRecord(
+                user_id=SLATE_USER_ID,
+                symbol=symbol,
+                prediction_date=basis,
+                predicted_close=float(result["predicted_close"]),
+                expected_change_pct=float(result["expected_change_pct"]),
+                model=str(result["model"]),
+                cached=False,
+            )
+        )
+        outcomes.append(
+            {
+                "symbol": symbol,
+                "status": STORED,
+                "prediction_date": basis.isoformat(),
+                "predicted_close": float(result["predicted_close"]),
+            }
+        )
+
+    if pending:
+        try:
+            session.add_all(pending)
+            session.commit()
+        except SQLAlchemyError as exc:
+            session.rollback()
+            logger.exception("forecast slate: storing the slate failed")
+            summary["error"] = type(exc).__name__
+            pending = []
+
+    summary["stored"] = len(pending)
+    summary["skipped"] = skipped
+    summary["symbols"] = outcomes
+    return summary
