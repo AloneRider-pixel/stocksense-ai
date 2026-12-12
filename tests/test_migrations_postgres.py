@@ -92,7 +92,7 @@ def test_upgrade_head_on_empty_database(scratch_db):
         assert expected in tables, f"missing table {expected}"
     with psycopg.connect(db_url.replace("+psycopg", "")) as conn:
         version = conn.execute("SELECT version_num FROM alembic_version").fetchone()
-    assert version[0] == "0009_account_plans"
+    assert version[0] == "0010_forecast_slate_key"
 
 
 def test_upgrade_from_previous_production_head(scratch_db):
@@ -166,3 +166,4 @@ def test_slate_key_migration_rolls_back_and_reapplies(scratch_db):
     assert slate_key_index() is False
     assert _alembic(db_url, "upgrade", "head").returncode == 0
     assert slate_key_index() is True
+
