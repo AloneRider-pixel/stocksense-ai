@@ -68,6 +68,13 @@ class PredictionRecord(Base):
     model: Mapped[str] = mapped_column(String(64))
     cached: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    # Set only by the daily forecast slate: one row per (symbol, basis session),
+    # whatever model produced it. NULL on every user-created prediction, so this
+    # unique boundary never constrains historical rows.
+    slate_key: Mapped[str | None] = mapped_column(
+        String(96), nullable=True, unique=True, index=True
+    )
+
     actual_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     actual_close: Mapped[float | None] = mapped_column(Float, nullable=True)
     absolute_error: Mapped[float | None] = mapped_column(Float, nullable=True)
