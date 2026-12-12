@@ -24,6 +24,15 @@ def upgrade() -> None:
         "prediction_records",
         sa.Column("slate_key", sa.String(length=96), nullable=True),
     )
+    op.add_column(
+        "prediction_records",
+        sa.Column("target_date", sa.Date(), nullable=True),
+    )
+    op.create_index(
+        "ix_prediction_records_target_date",
+        "prediction_records",
+        ["target_date"],
+    )
     op.create_index(
         "uq_prediction_records_slate_key",
         "prediction_records",
@@ -33,5 +42,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.drop_index("ix_prediction_records_target_date", table_name="prediction_records")
+    op.drop_column("prediction_records", "target_date")
     op.drop_index("uq_prediction_records_slate_key", table_name="prediction_records")
     op.drop_column("prediction_records", "slate_key")
