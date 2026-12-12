@@ -42,6 +42,16 @@ class Settings(BaseSettings):
     scanner_refresh_cooldown_minutes: int = 360
     market_data_refresh_minute: int = 30
 
+    # Bounded daily forecast slate (worker cron, off the request path). Off by
+    # default: nothing is scheduled until an operator enables it. The slate
+    # stores forward forecasts for a capped symbol list against no user.
+    forecast_slate_enabled: bool = False
+    forecast_slate_symbols: str = ""  # empty means use market_data_symbols
+    forecast_slate_max_symbols: int = 25
+    forecast_slate_min_history: int = 30
+    forecast_slate_hour: int = 22
+    forecast_slate_minute: int = 45
+
     @field_validator("database_url")
     @classmethod
     def normalize_postgres_scheme(cls, value: str) -> str:
