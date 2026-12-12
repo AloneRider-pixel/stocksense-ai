@@ -325,7 +325,8 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
   .dashboard { padding: 22px; }
   .dashboard > header { flex-direction: column; }
   .dashboard > header h1 { font-size: 30px; }
-  .landing-nav-links { display: none; }
+  .landing-nav-links { gap: 14px; }
+  .landing-nav-links a { font-size: 13px; }
   .table .row, .table-head { grid-template-columns: 1fr 1fr; }
   .hero-cta .btn-hero { width: 100%; }
 }
@@ -533,6 +534,10 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
 }
 .symbol-search:focus { outline: 1px solid #5b9dff; }
 
+.demo-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.demo-error span { flex: 1 1 260px; }
+.demo-error button { flex: 0 0 auto; }
+
 /* ---------- responsive ---------- */
 @media (max-width: 900px) {
   .landing-nav { flex-wrap: wrap; gap: 10px; }
@@ -733,3 +738,4 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
 .app-shell aside nav button { background: transparent; color: #7f93ad; border: 0; text-align: left; padding: 12px 14px; cursor: pointer; font: inherit; font-size: 14px; border-radius: 10px; }
 .app-shell aside nav button.active, .app-shell aside nav button:hover { color: #edf4ff; background: #13223c; }
 .app-shell aside nav button:focus-visible { outline: 2px solid #5aa9ff; outline-offset: 2px; }
+
