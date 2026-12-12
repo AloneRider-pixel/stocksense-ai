@@ -41,6 +41,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.db.models import MarketBarRecord, PredictionRecord
 from app.db.repository import MarketDataRepository
+from app.market_data.holidays import calendar_covers, next_trading_day
 from app.market_data.symbols import (
     UnsupportedSymbolError,
     describe_symbol,
@@ -65,6 +66,8 @@ SKIP_NOT_SETTLED = "basis_not_settled"
 SKIP_OUTCOME_KNOWN = "outcome_known"
 SKIP_MODEL_ERROR = "model_error"
 SKIP_RUN_IN_PROGRESS = "run_in_progress"
+SKIP_CALENDAR_UNCOVERED = "calendar_uncovered"
+SKIP_TARGET_CLOSED = "target_session_closed"
 
 # Arbitrary but stable advisory-lock key ("SSLT"): one slate at a time.
 SLATE_LOCK_KEY = 0x53534C54
@@ -134,6 +137,15 @@ def _history(session: Session, symbol: str, clock: datetime) -> list[MarketBarRe
     return MarketDataRepository(session).list_history_excluding_open_session(
         symbol, limit=HISTORY_LIMIT, now=clock
     )
+
+
+def _session_end(day: date) -> datetime:
+    """When the given session stops being a future outcome (16:00 IST)."""
+    from datetime import time as _time
+
+    from app.services.bar_eligibility import IST, SESSION_SETTLE
+
+    return datetime.combine(day, _time(SESSION_SETTLE.hour, SESSION_SETTLE.minute), tzinfo=IST)
 
 
 def _is_completed(row: MarketBarRecord, clock: datetime) -> bool:
@@ -304,6 +316,18 @@ def _run_slate(
             skip(symbol, SKIP_OUTCOME_KNOWN, f"completed bar {completed.date.isoformat()}")
             continue
 
+        target = next_trading_day(basis)
+        if not calendar_covers(basis) or not calendar_covers(target):
+            # The static holiday list only covers sourced years. Without it a
+            # weekday guess would label a holiday as a session, so stop here.
+            skip(symbol, SKIP_CALENDAR_UNCOVERED, f"target {target.isoformat()}")
+            continue
+        if clock >= _session_end(target):
+            # The target session has already closed. A late vendor bar does not
+            # make a past close a new forecast, so nothing is stored for it.
+            skip(symbol, SKIP_TARGET_CLOSED, f"target {target.isoformat()}")
+            continue
+
         history = [
             {
                 "date": row.date.isoformat(),
@@ -331,6 +355,7 @@ def _run_slate(
                 slate_key=f"{symbol}:{basis.isoformat()}",
                 symbol=symbol,
                 prediction_date=basis,
+                target_date=target,
                 predicted_close=float(result["predicted_close"]),
                 expected_change_pct=float(result["expected_change_pct"]),
                 model=str(result["model"]),
