@@ -92,7 +92,7 @@ def _slate_run_lock(session: Session):
         yield acquired
     finally:
         if acquired:
-            session.scalar(select(func.pg_try_advisory_unlock(SLATE_LOCK_KEY)))
+            session.scalar(select(func.pg_advisory_unlock(SLATE_LOCK_KEY)))
 
 
 
@@ -402,3 +402,4 @@ def _run_slate(
     summary["skipped"] = skipped
     summary["symbols"] = outcomes
     return summary
+
