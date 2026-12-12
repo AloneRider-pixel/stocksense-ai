@@ -14,6 +14,12 @@ Built with friends, with backend and model-evaluation work by [Himanshu Bisht](h
 
 **Research and engineering project. Not investment advice. Not a SEBI-registered research analyst or investment adviser. Past model performance does not indicate future results. Do not trade on this.**
 
+## Results at a glance
+
+- **Sample benchmark** (deterministic fixture, 5 walk-forward folds, 140 scored rows): MAE **0.1654**, RMSE **0.2074**, directional accuracy **85.0%**, against a last-close baseline MAE of **0.2995**, which is 44.8% lower error than the baseline. Regenerate and re-verify with `python scripts/verify_sample_evidence.py`; method and caveats are under [Verified results](#verified-results).
+- **Tests** at the last local recheck (2026-11-13, Python 3.12.15): 245 passed, 23 skipped, 0 failed in about 28 seconds. CI provisions PostgreSQL and enforces at least 85% coverage.
+- **Live track record:** every stored forecast is scored against the real close as it arrives, next to the same two baselines. A fresh deployment starts empty and fills in. That is the honest state, not a bug.
+
 **Stack:** FastAPI · PostgreSQL · Redis · scikit-learn · React/Vite · Docker · GitHub Actions
 
 **API:** [endpoint guide with real examples](docs/api.md) · [live API docs (Swagger)](https://stocksense-ai-zvo7.onrender.com/docs) (free tier, first request can take about a minute)
