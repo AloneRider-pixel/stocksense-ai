@@ -140,12 +140,15 @@ def _history(session: Session, symbol: str, clock: datetime) -> list[MarketBarRe
 
 
 def _session_end(day: date) -> datetime:
-    """When the given session stops being a future outcome (16:00 IST)."""
-    from datetime import time as _time
+    """When the given session's outcome exists: the exchange close, 15:30 IST.
 
-    from app.services.bar_eligibility import IST, SESSION_SETTLE
+    Deliberately earlier than SESSION_SETTLE (16:00), which is only our data
+    buffer. Using the buffer here would let a forecast be created in the gap
+    after the close but before the bar arrives, which is too late.
+    """
+    from app.services.bar_eligibility import IST, SESSION_CLOSE
 
-    return datetime.combine(day, _time(SESSION_SETTLE.hour, SESSION_SETTLE.minute), tzinfo=IST)
+    return datetime.combine(day, SESSION_CLOSE, tzinfo=IST)
 
 
 def _is_completed(row: MarketBarRecord, clock: datetime) -> bool:
