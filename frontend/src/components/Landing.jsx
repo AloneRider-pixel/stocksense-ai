@@ -162,7 +162,14 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           <p className="hero-note">One click signs you in, no signup needed.</p>
         )}
         {demoBusy && <p className="warmup-note" role="status">Connecting to the demo. A sleeping server can take several minutes to start. This does not run a forecast.</p>}
-        {demoError && <div className="error" role="alert">{demoError}</div>}
+        {demoError && (
+          <div className="error demo-error" role="alert">
+            <span>{demoError}</span>
+            <button className="btn-outline" type="button" onClick={onDemo} disabled={demoBusy}>
+              {demoBusy ? "Retrying…" : "Try again"}
+            </button>
+          </div>
+        )}
         {warming && (
           <p className="warmup-note" role="status">
             {showingSaved
@@ -340,3 +347,4 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
     </div>
   );
 }
+
