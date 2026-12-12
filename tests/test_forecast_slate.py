@@ -9,8 +9,6 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-import pytest
-
 from app.core.config import settings
 from app.db.models import MarketBarRecord, PredictionRecord
 from app.services import forecast_slate
