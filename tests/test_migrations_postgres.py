@@ -162,7 +162,7 @@ def test_slate_key_migration_rolls_back_and_reapplies(scratch_db):
         return row is not None
 
     assert slate_key_index() is True
-    assert _alembic(db_url, "downgrade", "0005_price_alerts").returncode == 0
+    assert _alembic(db_url, "downgrade", "0009_account_plans").returncode == 0
     assert slate_key_index() is False
     assert _alembic(db_url, "upgrade", "head").returncode == 0
     assert slate_key_index() is True
