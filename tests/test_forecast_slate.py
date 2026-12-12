@@ -115,6 +115,8 @@ def test_slate_uses_the_settled_close_for_the_clock(session_factory):
     _seed(session, "INFY", end=LAST_BAR)
     _seed(session, "INFY", days=1, end=date(2026, 12, 14), price=101.0)  # Monday's vendor bar
 
+    # 15:45 is after the 15:30 close, so a forecast for Monday the 14th is too
+    # late even though no bar for it exists yet.
     before_settle = generate_daily_slate(
         session,
         now=datetime(2026, 12, 14, 15, 45, tzinfo=IST),
@@ -128,10 +130,11 @@ def test_slate_uses_the_settled_close_for_the_clock(session_factory):
         symbols=["INFY"],
     )
 
-    assert before_settle["stored"] == 1
+    assert before_settle["stored"] == 0
+    assert before_settle["skipped"][forecast_slate.SKIP_TARGET_CLOSED] == 1
     assert after_settle["stored"] == 1
-    dates = sorted(row.prediction_date for row in _slate_rows(session))
-    assert dates == [LAST_BAR, date(2026, 12, 14)]
+    assert [row.prediction_date for row in _slate_rows(session)] == [date(2026, 12, 14)]
+    assert [row.target_date for row in _slate_rows(session)] == [date(2026, 12, 15)]
 
 
 def test_completed_bar_guard_is_clock_aware(session_factory):
@@ -355,3 +358,36 @@ def test_a_closed_target_session_is_not_forecast(session_factory):
     assert summary["stored"] == 0
     assert summary["skipped"][forecast_slate.SKIP_TARGET_CLOSED] == 1
     assert _slate_rows(session) == []
+
+
+def test_the_gap_between_close_and_bar_arrival_is_too_late(session_factory):
+    """After the 15:30 close the outcome exists, even if no bar has arrived."""
+    session = session_factory()
+    _seed(session, "INFY", end=date(2026, 12, 14))
+
+    summary = generate_daily_slate(
+        session,
+        now=datetime(2026, 12, 15, 15, 45, tzinfo=IST),  # Tuesday, after its 15:30 close
+        predictor=StubPredictor(),
+        symbols=["INFY"],
+    )
+
+    assert summary["stored"] == 0
+    assert summary["skipped"][forecast_slate.SKIP_TARGET_CLOSED] == 1
+    assert _slate_rows(session) == []
+
+
+def test_before_the_close_the_target_is_still_forecastable(session_factory):
+    """The same setup one hour earlier is a legitimate forward forecast."""
+    session = session_factory()
+    _seed(session, "INFY", end=date(2026, 12, 14))
+
+    summary = generate_daily_slate(
+        session,
+        now=datetime(2026, 12, 15, 14, 0, tzinfo=IST),  # Tuesday, before its close
+        predictor=StubPredictor(),
+        symbols=["INFY"],
+    )
+
+    assert summary["stored"] == 1
+    assert _slate_rows(session)[0].target_date == date(2026, 12, 15)
