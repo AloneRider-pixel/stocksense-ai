@@ -146,3 +146,23 @@ def test_bare_postgres_scheme_is_normalized():
         database_url="sqlite:////tmp/x.db", jwt_secret="x" * 32
     )
     assert untouched.database_url == "sqlite:////tmp/x.db"
+
+
+def test_slate_key_migration_rolls_back_and_reapplies(scratch_db):
+    """The additive slate-key migration downgrades cleanly and reapplies."""
+    _name, db_url = scratch_db
+    assert _alembic(db_url, "upgrade", "head").returncode == 0
+
+    def slate_key_index() -> bool:
+        with psycopg.connect(db_url.replace("+psycopg", "")) as conn:
+            row = conn.execute(
+                "SELECT indexname FROM pg_indexes WHERE tablename = 'prediction_records' "
+                "AND indexname = 'uq_prediction_records_slate_key'"
+            ).fetchone()
+        return row is not None
+
+    assert slate_key_index() is True
+    assert _alembic(db_url, "downgrade", "0005_price_alerts").returncode == 0
+    assert slate_key_index() is False
+    assert _alembic(db_url, "upgrade", "head").returncode == 0
+    assert slate_key_index() is True
