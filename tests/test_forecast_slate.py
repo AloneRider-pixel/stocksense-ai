@@ -203,3 +203,30 @@ def test_slate_rows_belong_to_no_user_and_are_forward_dated(session_factory):
     # The model was fed the stored closes, never the open session.
     assert predictor.calls == [("INFY", LAST_BAR.isoformat())]
     assert forecast_slate.SLATE_USER_ID is None
+
+
+def test_overlapping_runs_cannot_both_store(session_factory, monkeypatch):
+    """A second run that cannot take the lock writes nothing at all."""
+    session = session_factory()
+    _seed(session, "INFY")
+
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _locked(_session):
+        yield False  # another run holds the lock
+
+    monkeypatch.setattr(forecast_slate, "_slate_run_lock", _locked)
+    stood_down = generate_daily_slate(
+        session, now=SATURDAY_MORNING, predictor=StubPredictor(), symbols=["INFY"]
+    )
+
+    assert stood_down["stored"] == 0
+    assert stood_down["skipped"] == {forecast_slate.SKIP_RUN_IN_PROGRESS: 1}
+    assert _slate_rows(session) == []
+
+    monkeypatch.undo()
+    after = generate_daily_slate(
+        session, now=SATURDAY_MORNING, predictor=StubPredictor(), symbols=["INFY"]
+    )
+    assert after["stored"] == 1
