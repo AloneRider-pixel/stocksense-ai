@@ -153,6 +153,18 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           predictions are not supported. Stored forecasts are scored only when matching
           realized closes are available.
         </p>
+        <div className="hero-evidence">
+          <div className="hero-evidence-figures">
+            <div><strong>{scored > 0 ? scored : "—"}</strong><span>forecasts scored</span></div>
+            <div><strong>{overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : "—"}</strong><span>direction hit rate{scored > 0 ? ` · n=${scored}` : ""}</span></div>
+            <div><strong>{overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"}</strong><span>always-up baseline{scored > 0 ? ` · n=${scored}` : ""}</span></div>
+          </div>
+          <p className="hero-evidence-rule">
+            {scored > 0
+              ? "Forward-only: each forecast is stored before its outcome exists, then scored against the realized close. Same period, same symbols."
+              : "Forward-only: each forecast is stored before its outcome exists. None has been scored against a realized close yet."}
+          </p>
+        </div>
         <div className="hero-cta">
           <button className="btn-primary btn-hero" onClick={IS_DEMO ? onDemo : onRegister} disabled={demoBusy}>
             {demoBusy ? "Signing you in..." : "Live dashboard"}
