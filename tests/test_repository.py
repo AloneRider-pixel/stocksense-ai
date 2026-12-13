@@ -3,8 +3,12 @@ from datetime import date
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.db.models import Base
-from app.db.repository import MarketDataRepository, PredictionRepository
+from app.db.models import Base, User
+from app.db.repository import (
+    MarketDataRepository,
+    PredictionRepository,
+    UserRepository,
+)
 
 
 def test_prediction_repository_round_trip() -> None:
@@ -159,3 +163,78 @@ def test_public_accuracy_ignores_unevaluated_predictions() -> None:
         )
 
         assert predictions.public_accuracy() == []
+
+
+
+def test_public_accuracy_excludes_the_demo_account_by_default() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        users = UserRepository(session)
+        demo = users.create(
+            User(email="reviewer@stocksense.app", password_hash="x")
+        )
+        real = users.create(User(email="person@example.com", password_hash="x"))
+        market = MarketDataRepository(session)
+        market.upsert_many(
+            [
+                {
+                    "date": date(2026, 1, 2),
+                    "symbol": "DEMO",
+                    "open": 100,
+                    "high": 102,
+                    "low": 99,
+                    "close": 100,
+                    "volume": 1000000,
+                    "source_provider": "test",
+                },
+                {
+                    "date": date(2026, 1, 5),
+                    "symbol": "DEMO",
+                    "open": 100,
+                    "high": 104,
+                    "low": 99,
+                    "close": 103,
+                    "volume": 1200000,
+                    "source_provider": "test",
+                },
+            ]
+        )
+        predictions = PredictionRepository(session)
+        for user_id, predicted in ((demo.id, 104), (real.id, 101)):
+            predictions.add(
+                user_id=user_id,
+                symbol="DEMO",
+                prediction_date=date(2026, 1, 2),
+                predicted_close=predicted,
+                expected_change_pct=0,
+                model="test-model",
+                cached=False,
+            )
+        assert predictions.evaluate_pending("DEMO") == 2
+
+        real_rows = predictions.public_accuracy(
+            demo_email="reviewer@stocksense.app"
+        )
+        demo_rows = predictions.public_accuracy(
+            scope="demo", demo_email="reviewer@stocksense.app"
+        )
+        all_rows = predictions.public_accuracy(
+            scope="all", demo_email="reviewer@stocksense.app"
+        )
+        attribution = predictions.accuracy_attribution(
+            "reviewer@stocksense.app"
+        )
+
+    assert sum(row["evaluated_predictions"] for row in real_rows) == 1
+    assert real_rows[0]["mae"] == 2
+    assert sum(row["evaluated_predictions"] for row in demo_rows) == 1
+    assert demo_rows[0]["mae"] == 1
+    assert sum(row["evaluated_predictions"] for row in all_rows) == 2
+    assert attribution == {
+        "scored_total": 2,
+        "demo_account": 1,
+        "unattributed": 0,
+        "real_accounts": 1,
+    }
