@@ -156,12 +156,18 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         <div className="hero-evidence">
           <div className="hero-evidence-figures">
             <div><strong>{scored > 0 ? scored : "—"}</strong><span>forecasts scored</span></div>
-            <div><strong>{overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : "—"}</strong><span>direction hit rate{scored > 0 ? ` · n=${scored}` : ""}</span></div>
-            <div><strong>{overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"}</strong><span>always-up baseline{scored > 0 ? ` · n=${scored}` : ""}</span></div>
+            <div><strong>{overall.mae != null ? Number(overall.mae).toFixed(2) : "—"}</strong><span>average miss (pooled, mixed price units)</span></div>
+            <div><strong>{overall.baseline_mae != null ? Number(overall.baseline_mae).toFixed(2) : "—"}</strong><span>last-close persistence, same set</span></div>
+            <div><strong>{overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"}</strong><span>smaller miss than persistence</span></div>
           </div>
+          <p className="hero-evidence-secondary">
+            {scored > 0 && overall.directional_accuracy_pct != null
+              ? `Direction, shown for completeness: ${Number(overall.directional_accuracy_pct).toFixed(1)}% model vs ${overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"} always-up over the same ${scored} - ${overall.directional_accuracy_pct === overall.baseline_directional_accuracy_pct ? "a tie, so direction alone is no evidence of skill here" : "not a like-for-like skill claim on its own"}.`
+              : "Direction has no scored forecasts to compare yet."}
+          </p>
           <p className="hero-evidence-rule">
             {scored > 0
-              ? "Forward-only: each forecast is stored before its outcome exists, then scored against the realized close. Same period, same symbols."
+              ? `Forward-only: each forecast is stored before its outcome exists, then scored against the realized close. Only ${scored} forecast${scored === 1 ? " has" : "s have"} been scored so far${scored < 30 ? " - too few to judge accuracy yet" : ""}.`
               : "Forward-only: each forecast is stored before its outcome exists. None has been scored against a realized close yet."}
           </p>
         </div>
