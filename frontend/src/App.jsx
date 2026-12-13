@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, clearToken, setToken } from "./lib/api";
-import { DEMO_EMAIL, DEMO_PASSWORD, IS_DEMO } from "./config";
+import { IS_DEMO } from "./config";
 import Landing from "./components/Landing";
 import AuthScreen from "./components/AuthScreen";
 import Dashboard from "./components/Dashboard";
@@ -91,7 +91,11 @@ export default function App() {
     setDemoError("");
     setAuthError("");
     try {
-      await login(DEMO_EMAIL, DEMO_PASSWORD);
+      // The password lives on the server; the browser only receives a token.
+      const result = await api("/auth/demo", { method: "POST", body: "{}", timeoutMs: 75000 });
+      setToken(result.access_token);
+      setUser(await api("/auth/me"));
+      setView("app");
     } catch (err) {
       setDemoError("Demo sign-in failed: " + err.message);
     } finally {
