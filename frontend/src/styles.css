@@ -799,3 +799,26 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
   .demo-banner-compact summary { cursor: pointer; font-weight: 600; }
   .demo-banner-compact p { margin: 6px 0 0; font-size: 11px; line-height: 1.5; }
 }
+
+/* ---------- overview metrics: one reading order, not six equal boxes ---------- */
+.metric-board { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; margin-bottom: 14px; }
+.metric-group { border: 1px solid #1d2c44; background: #0d1626; border-radius: 16px; padding: 16px 18px 18px; }
+.metric-group .eyebrow { margin: 0 0 14px; }
+.metric-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.metric-row article { min-width: 0; }
+.metric-row span { display: block; color: #7f93ad; font-size: 12px; margin-bottom: 8px; }
+.metric-row strong { display: block; font-size: 22px; letter-spacing: -.02em; }
+.metric-row small { display: block; color: #596f8a; margin-top: 7px; }
+.metric-lead strong { font-size: 30px; }
+@media (max-width: 1050px) {
+  .metric-board { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .metric-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric-lead strong { font-size: 26px; }
+}
+@media (max-width: 460px) {
+  .metric-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .metric-row strong { font-size: 19px; }
+  .metric-lead strong { font-size: 23px; }
+}
