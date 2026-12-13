@@ -237,19 +237,31 @@ _ACCURACY_CACHE_TTL_SECONDS = 600.0
 )
 def public_accuracy(
     symbol: str | None = Query(default=None, max_length=32),
+    scope: str = Query(default="real", max_length=8),
 ) -> dict[str, object]:
     """Live track record: stored predictions scored against realized closes.
 
     Unauthenticated, cached briefly, and compared against a last-close
     persistence baseline so the model has to beat "tomorrow = today" to show
     value. Sample sizes are part of the payload on purpose.
+
+    ``scope=real`` (the default) publishes only forecasts made by real signed-in
+    accounts. The shared demo account's forecasts are its own paper record and
+    are served separately under ``scope=demo``, where the payload is labelled a
+    demo backtest rather than the product's accuracy.
     """
+    if scope not in ("real", "demo", "all"):
+        raise HTTPException(
+            status_code=422,
+            detail="scope must be one of: real, demo, all",
+        )
     key = normalize_symbol(symbol) or None
     now = time.time()
+    cache_key = f"{key or '*'}:{scope}"
     cached = _accuracy_cache.get("payload")
     if (
         cached is not None
-        and _accuracy_cache.get("key") == key
+        and _accuracy_cache.get("key") == cache_key
         and now < float(_accuracy_cache.get("expires", 0.0))
     ):
         return cached  # type: ignore[return-value]
@@ -257,11 +269,15 @@ def public_accuracy(
     session = get_session()
     try:
         repo = PredictionRepository(session)
-        summaries = repo.public_accuracy(symbol=key)
+        demo_email = settings.demo_user_email
+        summaries = repo.public_accuracy(
+            symbol=key, scope=scope, demo_email=demo_email
+        )
         benchmark = repo.index_benchmark_for(
-            repo.scored_records(symbol=key),
+            repo.scored_records(symbol=key, scope=scope, demo_email=demo_email),
             settings.benchmark_index_symbol,
         )
+        attribution = repo.accuracy_attribution(demo_email)
     finally:
         session.close()
 
@@ -297,6 +313,8 @@ def public_accuracy(
 
     payload = {
         "status": "ok" if total else "insufficient_data",
+        "scope": scope,
+        "attribution": attribution,
         "overall": overall,
         "symbols": summaries,
         "benchmark_index": benchmark,
@@ -304,7 +322,18 @@ def public_accuracy(
             "Every forecast served by the API is stored when it is made and "
             "reconciled against the next available NSE close (Asia/Kolkata, "
             "trading days only). Only reconciled forecasts are counted. "
-            "Baselines: last-close persistence (forecasting no change) and "
+            + (
+                "This view counts only forecasts made by real signed-in "
+                "accounts; forecasts from the shared demo account are "
+                "excluded and reported under attribution. "
+                if scope == "real"
+                else "This view is the shared demo account's own paper "
+                "forecasts: a demo backtest, not the product's accuracy. "
+                if scope == "demo"
+                else "This view pools every scored forecast, including the "
+                "demo account's; it is not the published track record. "
+            )
+            + "Baselines: last-close persistence (forecasting no change) and "
             "the NIFTY 50 index realized return over the same windows. This "
             "is a live evaluation record, not a backtest."
         ),
@@ -317,7 +346,7 @@ def public_accuracy(
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     _accuracy_cache["payload"] = payload
-    _accuracy_cache["key"] = key
+    _accuracy_cache["key"] = cache_key
     _accuracy_cache["expires"] = now + _ACCURACY_CACHE_TTL_SECONDS
     return payload
 

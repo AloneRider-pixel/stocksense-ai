@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 
 import logging
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.db.models import MarketBarRecord, PredictionRecord, User, WatchlistItem
@@ -139,9 +139,77 @@ def finality_metadata(rows: list[MarketBarRecord]) -> dict[str, object]:
     }
 
 
+ACCURACY_SCOPES = ("real", "demo", "all")
+
+
+def _apply_accuracy_scope(
+    stmt,
+    scope: str,
+    demo_email: str | None,
+):
+    """Restrict a scored-prediction query to one attribution scope.
+
+    "real" keeps only rows that are not the shared demo account's, so the
+    published track record cannot be the demo grading its own forecasts.
+    "demo" is the demo account's own paper record. "all" is every scored row,
+    kept for internal comparisons only. Rows with no owner are kept in "real"
+    because they are not demo paper trades; the attribution block reports how
+    many there are so the exclusion stays visible.
+    """
+    if scope not in ACCURACY_SCOPES:
+        raise ValueError(f"unknown accuracy scope: {scope}")
+    if scope == "all":
+        return stmt
+    if demo_email:
+        demo_ids = select(User.id).where(User.email == demo_email)
+        if scope == "demo":
+            return stmt.where(PredictionRecord.user_id.in_(demo_ids))
+        return stmt.where(
+            or_(
+                PredictionRecord.user_id.is_(None),
+                PredictionRecord.user_id.not_in(demo_ids),
+            )
+        )
+    if scope == "demo":
+        # No demo account exists in this database, so nothing is demo-owned.
+        return stmt.where(PredictionRecord.id.is_(None))
+    return stmt
+
+
 class PredictionRepository:
     def __init__(self, session: Session) -> None:
         self.session = session
+
+    def accuracy_attribution(self, demo_email: str | None) -> dict[str, int]:
+        """How the scored rows split by owner, so exclusions stay visible."""
+        scored = select(PredictionRecord).where(
+            PredictionRecord.actual_close.is_not(None)
+        )
+        total = len(list(self.session.scalars(scored).all()))
+        demo = 0
+        unattributed = 0
+        if demo_email:
+            demo_ids = select(User.id).where(User.email == demo_email)
+            demo = len(
+                list(
+                    self.session.scalars(
+                        scored.where(PredictionRecord.user_id.in_(demo_ids))
+                    ).all()
+                )
+            )
+        unattributed = len(
+            list(
+                self.session.scalars(
+                    scored.where(PredictionRecord.user_id.is_(None))
+                ).all()
+            )
+        )
+        return {
+            "scored_total": total,
+            "demo_account": demo,
+            "unattributed": unattributed,
+            "real_accounts": total - demo - unattributed,
+        }
 
     def add(
         self,
@@ -392,16 +460,26 @@ class PredictionRepository:
                 closes[key] = float(close)
         return closes
 
-    def public_accuracy(self, symbol: str | None = None) -> list[dict[str, object]]:
+    def public_accuracy(
+        self,
+        symbol: str | None = None,
+        scope: str = "real",
+        demo_email: str | None = None,
+    ) -> list[dict[str, object]]:
         """Anonymized per-symbol accuracy of reconciled predictions.
 
         Counts only predictions already scored against a realized close and
         compares each one to a last-close persistence baseline (the close on
         the prediction date), so the model must beat "tomorrow = today" to
-        show value.
+        show value. ``scope`` defaults to "real": forecasts written by the
+        shared demo account are excluded unless a caller asks for them.
         """
-        stmt = select(PredictionRecord).where(
-            PredictionRecord.actual_close.is_not(None)
+        stmt = _apply_accuracy_scope(
+            select(PredictionRecord).where(
+                PredictionRecord.actual_close.is_not(None)
+            ),
+            scope,
+            demo_email,
         )
         if symbol:
             stmt = stmt.where(PredictionRecord.symbol == symbol.upper())
@@ -516,10 +594,23 @@ class PredictionRepository:
         return summaries
 
 
-    def scored_records(self, symbol: str | None = None) -> list[PredictionRecord]:
-        """All predictions already reconciled against a realized close."""
-        stmt = select(PredictionRecord).where(
-            PredictionRecord.actual_close.is_not(None)
+    def scored_records(
+        self,
+        symbol: str | None = None,
+        scope: str = "real",
+        demo_email: str | None = None,
+    ) -> list[PredictionRecord]:
+        """Predictions already reconciled against a realized close.
+
+        Same attribution scopes as :meth:`public_accuracy`, so the index
+        benchmark is computed over exactly the rows being published.
+        """
+        stmt = _apply_accuracy_scope(
+            select(PredictionRecord).where(
+                PredictionRecord.actual_close.is_not(None)
+            ),
+            scope,
+            demo_email,
         )
         if symbol:
             stmt = stmt.where(PredictionRecord.symbol == symbol.upper())

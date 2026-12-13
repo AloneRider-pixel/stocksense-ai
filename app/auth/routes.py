@@ -96,18 +96,11 @@ def login(request: LoginRequest) -> TokenResponse:
     dependencies=[Depends(enforce_public_rate_limit)],
 )
 def demo_login() -> TokenResponse:
-    """Sign in the shared demo account without shipping its password to the browser.
-
-    The credentials live in the service environment; the client only ever receives a token, so a
-    visitor reading the JavaScript bundle cannot find a working login.
-    """
+    """Sign in the shared demo account without shipping its password to the browser."""
     if not settings.demo_mode:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail={
-                "code": "DEMO_UNAVAILABLE",
-                "message": "Demo sign-in is not enabled on this service.",
-            },
+            detail={"code": "DEMO_UNAVAILABLE", "message": "Demo sign-in is not enabled on this service."},
         )
     session = get_session()
     try:
@@ -122,18 +115,12 @@ def demo_login() -> TokenResponse:
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={
-                "code": "DEMO_UNAVAILABLE",
-                "message": "The demo account is not available right now.",
-            },
+            detail={"code": "DEMO_UNAVAILABLE", "message": "The demo account is not available right now."},
         ) from exc
     except SQLAlchemyError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail={
-                "code": "DATABASE_UNAVAILABLE",
-                "message": "Login is temporarily unavailable.",
-            },
+            detail={"code": "DATABASE_UNAVAILABLE", "message": "Login is temporarily unavailable."},
         ) from exc
     finally:
         session.close()
@@ -141,4 +128,6 @@ def demo_login() -> TokenResponse:
 
 @router.get("/me", response_model=UserResponse)
 def me(current_user=Depends(get_current_user)) -> UserResponse:
-    return UserResponse.model_validate(current_user, from_attributes=True)
+    payload = UserResponse.model_validate(current_user, from_attributes=True)
+    payload.is_demo = current_user.email == settings.demo_user_email
+    return payload

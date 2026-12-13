@@ -68,12 +68,16 @@ This creates a second, production-style measurement path in addition to offline 
 
 ## Live prediction tracking (public accuracy)
 
-`GET /api/v1/public/accuracy` aggregates every prediction the API has served and later reconciled against the next realized close, anonymized and grouped per symbol. It reports evaluated count, MAE, MAPE, directional accuracy, and two naive baselines computed over the same scored predictions:
+`GET /api/v1/public/accuracy` aggregates the predictions the API has served and later reconciled against the next realized close, anonymized and grouped per symbol. It reports evaluated count, MAE, MAPE, directional accuracy, and two naive baselines computed over the same scored predictions:
 
 - last-close persistence (predicting no change), compared on MAE/MAPE; and
 - an always-up directional guess, compared on hit rate.
 
-This is a live track record, not a backtest: sample sizes are shown on purpose and start small. `GET /api/v1/public/predictions/latest` exposes the most recent stored prediction per symbol so the forecasts are inspectable before they are scored.
+This is a live track record, not a backtest: sample sizes are shown on purpose and start small.
+
+### Whose forecasts are counted
+
+The endpoint publishes real accounts only. `scope=real` is the default: forecasts written by the shared demo account (`DEMO_USER_EMAIL`) are excluded, because they are that account's own paper record rather than other people's results. `scope=demo` serves the demo account's forecasts alone and its payload says plainly that it is a demo backtest, not the product's accuracy. `scope=all` pools everything for internal comparison and is not the published record. Every payload carries an `attribution` block (scored total, demo account, unattributed, real accounts) so the exclusion stays visible rather than silent. `GET /api/v1/public/predictions/latest` exposes the most recent stored prediction per symbol so the forecasts are inspectable before they are scored.
 
 ## Backtest view
 
