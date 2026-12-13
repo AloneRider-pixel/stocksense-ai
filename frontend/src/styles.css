@@ -843,3 +843,12 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
   .hero-evidence-figures strong { font-size: 21px; }
   .hero-evidence-figures div { min-width: 96px; }
 }
+
+.hero-evidence-secondary { margin: 12px 0 0; color: #9db1cb; font-size: 13px; line-height: 1.5; }
+.hero-evidence-figures div { min-width: 104px; }
+@media (max-width: 560px) {
+  .hero-evidence-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .hero-evidence-figures div { min-width: 0; }
+  .hero-evidence-figures strong { font-size: 19px; }
+  .hero-evidence-secondary, .hero-evidence-rule { font-size: 12px; }
+}
