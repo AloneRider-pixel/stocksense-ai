@@ -270,7 +270,7 @@ try {
     await page.goto(base);
     const stored=page.locator('article').filter({has:page.getByText('Stored records shown',{exact:true})});
     await stored.getByText('4',{exact:true}).waitFor();
-    await page.getByText('3 scored records; pooled versions',{exact:true}).waitFor();
+    await page.getByText('3 scored forecasts; this account',{exact:true}).waitFor();
     assert.equal(await page.getByText('Every prediction gets graded.',{exact:true}).count(),0);
     await page.getByText('Model evaluation',{exact:true}).first().click();
     await page.getByRole('img',{name:'Predicted vs actual closes for INFY',exact:true}).waitFor();
