@@ -739,3 +739,58 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
 .app-shell aside nav button.active, .app-shell aside nav button:hover { color: #edf4ff; background: #13223c; }
 .app-shell aside nav button:focus-visible { outline: 2px solid #5aa9ff; outline-offset: 2px; }
 
+
+/* ---------- phone layout: the sidebar becomes a compact header ---------- */
+/* Placed last so it wins over the 900px block above at equal specificity. */
+@media (max-width: 760px) {
+  .app-shell aside {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    border-right: 0;
+    border-bottom: 1px solid #16233a;
+  }
+  .app-shell aside > *:first-child { grid-column: 1; }
+  .app-shell aside .ghost {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+    margin-top: 0;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+  /* One scrollable row of tabs instead of a three-column block that fills the screen. */
+  .app-shell aside nav {
+    grid-column: 1 / -1;
+    display: flex;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .app-shell aside nav::-webkit-scrollbar { display: none; }
+  .app-shell aside nav button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 8px 12px;
+  }
+  /* The same source sentence is already in the dashboard header; keep it once. */
+  .app-shell aside .aside-note { display: none; }
+}
+
+/* Phone: one honest line, full disclosure one tap away. Desktop keeps it all. */
+.demo-banner-compact { display: none; }
+@media (max-width: 760px) {
+  .demo-banner-full { display: none; }
+  .demo-banner-compact {
+    display: block;
+    text-align: left;
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .demo-banner-compact summary { cursor: pointer; font-weight: 600; }
+  .demo-banner-compact p { margin: 6px 0 0; font-size: 11px; line-height: 1.5; }
+}
