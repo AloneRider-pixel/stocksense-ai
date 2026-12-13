@@ -35,6 +35,16 @@ NSE_HOLIDAYS_2026: frozenset[date] = frozenset(
 
 MARKET_TIMEZONE = "Asia/Kolkata"
 
+# Years this module has a sourced holiday list for. A year outside this set is
+# not "probably fine": the list is the only evidence we have, so callers that
+# label future sessions must fail closed instead of assuming a weekday trades.
+CALENDAR_YEARS: frozenset[int] = frozenset({2026})
+
+
+def calendar_covers(day: date) -> bool:
+    """True when the static holiday list actually covers this day's year."""
+    return day.year in CALENDAR_YEARS
+
 
 def is_trading_day(day: date) -> bool:
     """True when the NSE is open on `day` (weekday and not a listed holiday)."""

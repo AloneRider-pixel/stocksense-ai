@@ -42,6 +42,19 @@ class Settings(BaseSettings):
     scanner_refresh_cooldown_minutes: int = 360
     market_data_refresh_minute: int = 30
 
+    # Bounded daily forecast slate (worker cron, off the request path). Off by
+    # default: nothing is scheduled until an operator enables it. The slate
+    # stores forward forecasts for a capped symbol list against no user.
+    forecast_slate_enabled: bool = False
+    forecast_slate_symbols: str = ""  # empty means use market_data_symbols
+    forecast_slate_max_symbols: int = 25
+    forecast_slate_min_history: int = 30
+    # arq evaluates cron expressions in UTC, so these are UTC hours, not IST.
+    # 17:15 UTC is 22:45 IST: after the 15:30 IST close and the 16:00 IST
+    # settle buffer, and still on the same calendar day in IST.
+    forecast_slate_hour_utc: int = 17
+    forecast_slate_minute_utc: int = 15
+
     @field_validator("database_url")
     @classmethod
     def normalize_postgres_scheme(cls, value: str) -> str:
@@ -209,3 +222,4 @@ def validate_production_settings(config: Settings) -> None:
 # Instantiate only after validate_production_settings is defined, because the
 # Settings model validator calls it while loading this module.
 settings = Settings()
+

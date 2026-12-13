@@ -325,7 +325,8 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
   .dashboard { padding: 22px; }
   .dashboard > header { flex-direction: column; }
   .dashboard > header h1 { font-size: 30px; }
-  .landing-nav-links { display: none; }
+  .landing-nav-links { gap: 14px; }
+  .landing-nav-links a { font-size: 13px; }
   .table .row, .table-head { grid-template-columns: 1fr 1fr; }
   .hero-cta .btn-hero { width: 100%; }
 }
@@ -533,6 +534,10 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
 }
 .symbol-search:focus { outline: 1px solid #5b9dff; }
 
+.demo-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.demo-error span { flex: 1 1 260px; }
+.demo-error button { flex: 0 0 auto; }
+
 /* ---------- responsive ---------- */
 @media (max-width: 900px) {
   .landing-nav { flex-wrap: wrap; gap: 10px; }
@@ -733,3 +738,117 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
 .app-shell aside nav button { background: transparent; color: #7f93ad; border: 0; text-align: left; padding: 12px 14px; cursor: pointer; font: inherit; font-size: 14px; border-radius: 10px; }
 .app-shell aside nav button.active, .app-shell aside nav button:hover { color: #edf4ff; background: #13223c; }
 .app-shell aside nav button:focus-visible { outline: 2px solid #5aa9ff; outline-offset: 2px; }
+
+
+/* ---------- phone layout: the sidebar becomes a compact header ---------- */
+/* Placed last so it wins over the 900px block above at equal specificity. */
+@media (max-width: 760px) {
+  .app-shell aside {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 16px;
+    border-right: 0;
+    border-bottom: 1px solid #16233a;
+  }
+  .app-shell aside > *:first-child { grid-column: 1; }
+  .app-shell aside .ghost {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+    margin-top: 0;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+  /* One scrollable row of tabs instead of a three-column block that fills the screen. */
+  .app-shell aside nav {
+    grid-column: 1 / -1;
+    display: flex;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .app-shell aside nav::-webkit-scrollbar { display: none; }
+  /* Fade the right edge so it reads as "more tabs this way" without shrinking targets. */
+  .app-shell aside nav {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent 100%);
+  }
+  .app-shell aside nav button {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 8px 12px;
+  }
+  /* The same source sentence is already in the dashboard header; keep it once. */
+  .app-shell aside .aside-note { display: none; }
+}
+
+/* Phone: one honest line, full disclosure one tap away. Desktop keeps it all. */
+.demo-banner-compact { display: none; }
+@media (max-width: 760px) {
+  .demo-banner-full { display: none; }
+  .demo-banner-compact {
+    display: block;
+    text-align: left;
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .demo-banner-compact summary { cursor: pointer; font-weight: 600; }
+  .demo-banner-compact p { margin: 6px 0 0; font-size: 11px; line-height: 1.5; }
+}
+
+/* ---------- overview metrics: one reading order, not six equal boxes ---------- */
+.metric-board { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 16px; margin-bottom: 14px; }
+.metric-group { border: 1px solid #1d2c44; background: #0d1626; border-radius: 16px; padding: 16px 18px 18px; }
+.metric-group .eyebrow { margin: 0 0 14px; }
+.metric-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.metric-row article { min-width: 0; }
+.metric-row span { display: block; color: #7f93ad; font-size: 12px; margin-bottom: 8px; }
+.metric-row strong { display: block; font-size: 22px; letter-spacing: -.02em; }
+.metric-row small { display: block; color: #596f8a; margin-top: 7px; }
+.metric-lead strong { font-size: 30px; }
+@media (max-width: 1050px) {
+  .metric-board { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .metric-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric-lead strong { font-size: 26px; }
+}
+@media (max-width: 460px) {
+  .metric-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .metric-row strong { font-size: 19px; }
+  .metric-lead strong { font-size: 23px; }
+}
+
+/* ---------- hero evidence strip: the claim, with its sample size ---------- */
+.hero-evidence {
+  margin: 22px 0 24px;
+  padding: 16px 18px 18px;
+  border: 1px solid #1d2c44;
+  background: #0d1626;
+  border-radius: 14px;
+  max-width: 760px;
+}
+.hero-evidence-figures { display: flex; gap: 30px; flex-wrap: wrap; }
+.hero-evidence-figures div { min-width: 118px; }
+.hero-evidence-figures strong { display: block; font-size: 26px; letter-spacing: -.02em; }
+.hero-evidence-figures span { color: #7f93ad; font-size: 12px; }
+.hero-evidence-rule { margin: 12px 0 0; color: #7f93ad; font-size: 13px; line-height: 1.5; }
+@media (max-width: 560px) {
+  .hero-evidence { padding: 14px; }
+  .hero-evidence-figures { gap: 20px; }
+  .hero-evidence-figures strong { font-size: 21px; }
+  .hero-evidence-figures div { min-width: 96px; }
+}
+
+.hero-evidence-secondary { margin: 12px 0 0; color: #9db1cb; font-size: 13px; line-height: 1.5; }
+.hero-evidence-figures div { min-width: 104px; }
+@media (max-width: 560px) {
+  .hero-evidence-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+  .hero-evidence-figures div { min-width: 0; }
+  .hero-evidence-figures strong { font-size: 19px; }
+  .hero-evidence-secondary, .hero-evidence-rule { font-size: 12px; }
+}

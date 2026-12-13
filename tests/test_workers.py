@@ -103,3 +103,23 @@ def test_worker_settings_registers_tasks():
     assert tasks.refresh_market_data in WorkerSettings.functions
     assert tasks.refresh_configured_markets in WorkerSettings.functions
     assert len(WorkerSettings.cron_jobs) == 1
+
+
+
+def test_forecast_slate_cron_uses_the_utc_settings(monkeypatch):
+    """arq evaluates cron in UTC, so the slate settings are UTC hours.
+
+    The setting names say _utc so nobody reads them as IST and schedules the
+    run for the wrong side of midnight. This test fails if the worker goes
+    back to an unqualified hour/minute or stops honouring the flag.
+    """
+    import app.workers.worker as worker
+
+    monkeypatch.setattr(settings, "forecast_slate_enabled", False)
+    assert all(job.coroutine is not worker.generate_forecast_slate for job in worker._cron_jobs())
+
+    monkeypatch.setattr(settings, "forecast_slate_enabled", True)
+    jobs = [job for job in worker._cron_jobs() if job.coroutine is worker.generate_forecast_slate]
+    assert len(jobs) == 1
+    assert jobs[0].hour == settings.forecast_slate_hour_utc
+    assert jobs[0].minute == settings.forecast_slate_minute_utc

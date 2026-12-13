@@ -30,6 +30,12 @@ from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Asia/Kolkata")
 SESSION_SETTLE = time(16, 0)  # NSE closes 15:30 IST; bars are final only after 16:00 IST
+# The exchange's regular-session close, per the published NSE market timings.
+# This is when the outcome exists, which is earlier than when our data is
+# allowed to be treated as final. Only regular sessions are modelled: a special
+# or shortened session is not in the sourced calendar, so callers must not
+# infer one (see holidays.CALENDAR_YEARS).
+SESSION_CLOSE = time(15, 30)
 
 
 def max_eligible_bar_date(now: datetime | None = None) -> date:
