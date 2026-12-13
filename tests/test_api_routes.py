@@ -784,3 +784,86 @@ def test_evaluation_unevaluable_counts_are_user_scoped_and_reach_the_routes(clie
     assert b["pending_unevaluable"] == 0 and b["pending_unevaluable_symbols"] == []
     hist = {h["symbol"]: h["unevaluable"] for h in client.get("/api/v1/predictions", headers=headers).json()}
     assert hist == {"VOD.L": True, "DEMO": False, "AAPL": False}, hist  # supported non-NSE symbols are scored, not "unevaluable"
+
+
+
+def test_public_accuracy_publishes_real_accounts_and_labels_the_demo_scope(
+    client, fresh_accuracy_cache, session_factory
+):
+    from datetime import date
+
+    from app.db.models import User
+    from app.db.repository import (
+        MarketDataRepository,
+        PredictionRepository,
+        UserRepository,
+    )
+
+    session = session_factory()
+    users = UserRepository(session)
+    demo = users.create(
+        User(email=settings.demo_user_email, password_hash="x")
+    )
+    real = users.create(User(email="person@example.com", password_hash="x"))
+    market = MarketDataRepository(session)
+    market.upsert_many(
+        [
+            {
+                "date": date(2026, 1, 2),
+                "symbol": "DEMO",
+                "open": 100,
+                "high": 102,
+                "low": 99,
+                "close": 100,
+                "volume": 1000000,
+                "source_provider": "test",
+            },
+            {
+                "date": date(2026, 1, 5),
+                "symbol": "DEMO",
+                "open": 100,
+                "high": 104,
+                "low": 99,
+                "close": 103,
+                "volume": 1200000,
+                "source_provider": "test",
+            },
+        ]
+    )
+    predictions = PredictionRepository(session)
+    for user_id, predicted in ((demo.id, 104), (real.id, 101)):
+        predictions.add(
+            user_id=user_id,
+            symbol="DEMO",
+            prediction_date=date(2026, 1, 2),
+            predicted_close=predicted,
+            expected_change_pct=0,
+            model="test-model",
+            cached=False,
+        )
+    assert predictions.evaluate_pending("DEMO") == 2
+    session.close()
+
+    published = client.get("/api/v1/public/accuracy").json()
+    assert published["scope"] == "real"
+    assert published["overall"]["evaluated_predictions"] == 1
+    assert published["overall"]["mae"] == 2
+    assert published["attribution"] == {
+        "scored_total": 2,
+        "demo_account": 1,
+        "unattributed": 0,
+        "real_accounts": 1,
+    }
+    assert "real signed-in accounts" in published["methodology"]
+
+    demo_view = client.get("/api/v1/public/accuracy?scope=demo").json()
+    assert demo_view["scope"] == "demo"
+    assert demo_view["overall"]["evaluated_predictions"] == 1
+    assert demo_view["overall"]["mae"] == 1
+    assert "demo backtest" in demo_view["methodology"]
+
+    everything = client.get("/api/v1/public/accuracy?scope=all").json()
+    assert everything["overall"]["evaluated_predictions"] == 2
+    assert "not the published track record" in everything["methodology"]
+
+    assert client.get("/api/v1/public/accuracy?scope=everything").status_code == 422
