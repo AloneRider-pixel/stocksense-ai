@@ -771,6 +771,11 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
     scrollbar-width: none;
   }
   .app-shell aside nav::-webkit-scrollbar { display: none; }
+  /* Fade the right edge so it reads as "more tabs this way" without shrinking targets. */
+  .app-shell aside nav {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 calc(100% - 44px), transparent 100%);
+  }
   .app-shell aside nav button {
     flex: 0 0 auto;
     white-space: nowrap;
