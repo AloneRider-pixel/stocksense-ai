@@ -822,3 +822,24 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
   .metric-row strong { font-size: 19px; }
   .metric-lead strong { font-size: 23px; }
 }
+
+/* ---------- hero evidence strip: the claim, with its sample size ---------- */
+.hero-evidence {
+  margin: 22px 0 24px;
+  padding: 16px 18px 18px;
+  border: 1px solid #1d2c44;
+  background: #0d1626;
+  border-radius: 14px;
+  max-width: 760px;
+}
+.hero-evidence-figures { display: flex; gap: 30px; flex-wrap: wrap; }
+.hero-evidence-figures div { min-width: 118px; }
+.hero-evidence-figures strong { display: block; font-size: 26px; letter-spacing: -.02em; }
+.hero-evidence-figures span { color: #7f93ad; font-size: 12px; }
+.hero-evidence-rule { margin: 12px 0 0; color: #7f93ad; font-size: 13px; line-height: 1.5; }
+@media (max-width: 560px) {
+  .hero-evidence { padding: 14px; }
+  .hero-evidence-figures { gap: 20px; }
+  .hero-evidence-figures strong { font-size: 21px; }
+  .hero-evidence-figures div { min-width: 96px; }
+}
