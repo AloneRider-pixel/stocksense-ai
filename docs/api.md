@@ -69,6 +69,8 @@ curl https://stocksense-ai-zvo7.onrender.com/api/v1/public/accuracy
 
 A fresh deployment honestly returns `insufficient_data` until real closes arrive to score against. The model must beat last-close persistence to claim value.
 
+The published figures count real accounts only. `?scope=real` (the default) excludes forecasts made by the shared demo account; `?scope=demo` returns that account's own paper record, labelled as a demo backtest; `?scope=all` pools every scored forecast and is not the published record. Each payload carries `scope` and an `attribution` block with the scored total, the demo account's share, unattributed rows and the real-account count.
+
 ## 5. Walk-forward backtest - `GET /backtest/{symbol}`
 
 ```bash
