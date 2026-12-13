@@ -17,8 +17,17 @@ function readSaved() {
     local = null;
   }
   const ok = (x) => x && x.saved_at && x.overview;
-  if (ok(local) && (!ok(bundled) || local.saved_at > bundled.saved_at)) return local;
-  return ok(bundled) ? bundled : null;
+  const pick = (x) => {
+    if (!ok(x)) return null;
+    // A saved accuracy payload from before the demo account was excluded
+    // carries the demo's own numbers; never show those as the public record.
+    if (x.accuracy && x.accuracy.scope !== "real") return { ...x, accuracy: null };
+    return x;
+  };
+  const localOk = pick(local);
+  const bundledOk = pick(bundled);
+  if (localOk && (!bundledOk || localOk.saved_at > bundledOk.saved_at)) return localOk;
+  return bundledOk;
 }
 
 function writeSaved(part) {
@@ -92,7 +101,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           setLive(true);
           writeSaved({ overview: data });
           finish();
-          api("/public/accuracy").then((d) => { if (!cancelled) { setAccuracy(d); writeSaved({ accuracy: d }); } }).catch(() => {});
+          api("/public/accuracy").then((d) => { if (!cancelled) { setAccuracy(d); if (d?.scope === "real") writeSaved({ accuracy: d }); } }).catch(() => {});
           api("/public/predictions/latest").then((d) => { if (!cancelled) { setLatest(d); writeSaved({ latest: d }); } }).catch(() => {});
         })
         .catch((err) => {
@@ -124,7 +133,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
 
   const stats = [
     { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: scored > 0 && scored < 30 ? "too few to judge accuracy yet" : "reconciled vs real closes" },
-    { label: "Pooled model hit rate", value: overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : null, hint: "all scored symbols and versions" },
+    { label: "Pooled model hit rate", value: overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : null, hint: "scored forecasts from real accounts, all symbols and versions" },
     { label: "Pooled mean absolute error", value: overall.mae != null ? Number(overall.mae).toFixed(2) : null, hint: "price units pooled across symbols; the percentage figure in the hero is the scale-free one" },
     { label: "Naive baseline hit rate", value: overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : null, hint: "always-up guess, same period" },
   ];
@@ -162,7 +171,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           </div>
           <p className="hero-evidence-secondary">
             {scored > 0 && overall.directional_accuracy_pct != null
-              ? `Direction, shown for completeness: ${Number(overall.directional_accuracy_pct).toFixed(1)}% model vs ${overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"} always-up over the same ${scored} - ${overall.directional_accuracy_pct === overall.baseline_directional_accuracy_pct ? "a tie, so direction alone is no evidence of skill here" : "not a like-for-like skill claim on its own"}.`
+              ? `Direction, shown for completeness: ${Number(overall.directional_accuracy_pct).toFixed(1)}% model vs ${overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"} always-up over the same ${scored} - ${overall.directional_accuracy_pct === overall.baseline_directional_accuracy_pct ? "a tie, so direction alone is no evidence of skill here" : overall.baseline_directional_accuracy_pct != null && overall.directional_accuracy_pct < overall.baseline_directional_accuracy_pct ? "behind the always-up baseline, so the model loses to a coin-flip rule and direction is no evidence of skill here" : "not a like-for-like skill claim on its own"}.`
               : "Direction has no scored forecasts to compare yet."}
           </p>
           <p className="hero-evidence-rule">
@@ -259,6 +268,8 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           The directional baseline is an always-up guess over the same scored predictions;
           the per-symbol table also compares percentage error with last-close persistence.
           Pending forecasts, cached responses and failed saves are not new scored records.
+          Forecasts from the shared demo account are excluded from these figures: they are
+          that account's own paper record, not other people's results.
         </p>
         <div className="stat-grid">
           {stats.map((s) => (
@@ -365,5 +376,4 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
     </div>
   );
 }
-
 
