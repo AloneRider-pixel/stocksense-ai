@@ -300,13 +300,23 @@ export default function Dashboard({ user, onSignOut }) {
 
         {tab === "overview" && (
           <>
-            <section className="metric-grid">
-              <article><span>Latest close · {symbol}</span><strong>{market ? fmtPrice(currency, market.close) : "—"}</strong><small>{market ? market.date : marketLoading ? "Loading market data" : "Market data unavailable"}</small></article>
-              <article><span>Last session change</span><strong className={(dayChange ?? 0) >= 0 ? "positive" : "negative"}>{fmtPct(dayChange)}</strong><small>{prev ? "vs " + prev.date : ""}</small></article>
-              <article><span>Model</span><strong>{prediction?.model || "Random Forest"}</strong><small>Next-period regression</small></article>
-              <article><span>Stored records shown</span><strong>{history.length}</strong><small>Latest up to 100; pending included</small></article>
-              <article><span>Directional accuracy</span><strong>{evaluation?.directional_accuracy_pct != null ? evaluation.directional_accuracy_pct.toFixed(1) + "%" : "—"}</strong><small>{evaluation?.evaluated_predictions ?? 0} scored records; pooled versions</small></article>
-              <article><span>Online MAPE</span><strong>{evaluation?.mape_pct != null ? Number(evaluation.mape_pct).toFixed(2) + "%" : "—"}</strong><small>Percentage error; pooled scored versions</small></article>
+            <section className="metric-board">
+              <div className="metric-group metric-group-primary">
+                <p className="eyebrow">TRACK RECORD</p>
+                <div className="metric-row">
+                  <article className="metric-lead"><span>Directional accuracy</span><strong>{evaluation?.directional_accuracy_pct != null ? evaluation.directional_accuracy_pct.toFixed(1) + "%" : "—"}</strong><small>{evaluation?.evaluated_predictions ?? 0} scored records; pooled versions</small></article>
+                  <article><span>Stored records shown</span><strong>{history.length}</strong><small>Latest up to 100; pending included</small></article>
+                  <article><span>Online MAPE</span><strong>{evaluation?.mape_pct != null ? Number(evaluation.mape_pct).toFixed(2) + "%" : "—"}</strong><small>Percentage error; pooled scored versions</small></article>
+                </div>
+              </div>
+              <div className="metric-group">
+                <p className="eyebrow">MARKET AND MODEL</p>
+                <div className="metric-row">
+                  <article><span>Latest close · {symbol}</span><strong>{market ? fmtPrice(currency, market.close) : "—"}</strong><small>{market ? market.date : marketLoading ? "Loading market data" : "Market data unavailable"}</small></article>
+                  <article><span>Last session change</span><strong className={(dayChange ?? 0) >= 0 ? "positive" : "negative"}>{fmtPct(dayChange)}</strong><small>{prev ? "vs " + prev.date : ""}</small></article>
+                  <article><span>Model</span><strong>{prediction?.model || "Random Forest"}</strong><small>Next-period regression</small></article>
+                </div>
+              </div>
             </section>
             {market && <p className="muted small-print" role="note" data-testid="latest-bar-caveat">{finalityNote(market.date, market.source_provider)}</p>}
 
@@ -615,3 +625,4 @@ export default function Dashboard({ user, onSignOut }) {
     </div>
   );
 }
+
