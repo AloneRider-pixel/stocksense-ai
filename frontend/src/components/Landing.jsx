@@ -268,8 +268,6 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           The directional baseline is an always-up guess over the same scored predictions;
           the per-symbol table also compares percentage error with last-close persistence.
           Pending forecasts, cached responses and failed saves are not new scored records.
-          Forecasts from the shared demo account are excluded from these figures: they are
-          that account's own paper record, not other people's results.
         </p>
         <div className="stat-grid">
           {stats.map((s) => (
