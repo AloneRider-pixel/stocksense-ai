@@ -27,3 +27,6 @@ class UserResponse(BaseModel):
     is_active: bool
     plan: str
     created_at: datetime
+    # True only for the shared demo account, whose forecasts are its own paper
+    # record (a demo backtest) and are excluded from the published accuracy.
+    is_demo: bool = False
