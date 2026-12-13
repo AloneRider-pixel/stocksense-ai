@@ -125,7 +125,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const stats = [
     { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: scored > 0 && scored < 30 ? "too few to judge accuracy yet" : "reconciled vs real closes" },
     { label: "Pooled model hit rate", value: overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : null, hint: "all scored symbols and versions" },
-    { label: "Pooled mean absolute error", value: overall.mae != null ? Number(overall.mae).toFixed(2) : null, hint: "may mix price units; not per-symbol accuracy" },
+    { label: "Pooled mean absolute error", value: overall.mae != null ? Number(overall.mae).toFixed(2) : null, hint: "price units pooled across symbols; the percentage figure in the hero is the scale-free one" },
     { label: "Naive baseline hit rate", value: overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : null, hint: "always-up guess, same period" },
   ];
 
@@ -156,8 +156,8 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         <div className="hero-evidence">
           <div className="hero-evidence-figures">
             <div><strong>{scored > 0 ? scored : "—"}</strong><span>forecasts scored</span></div>
-            <div><strong>{overall.mae != null ? Number(overall.mae).toFixed(2) : "—"}</strong><span>average miss (pooled, mixed price units)</span></div>
-            <div><strong>{overall.baseline_mae != null ? Number(overall.baseline_mae).toFixed(2) : "—"}</strong><span>last-close persistence, same set</span></div>
+            <div><strong>{overall.mape_pct != null ? Number(overall.mape_pct).toFixed(2) + "%" : "—"}</strong><span>average miss (percentage, scale-free)</span></div>
+            <div><strong>{overall.baseline_mape_pct != null ? Number(overall.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><span>last-close persistence, same set</span></div>
             <div><strong>{overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"}</strong><span>smaller miss than persistence</span></div>
           </div>
           <p className="hero-evidence-secondary">
@@ -365,4 +365,5 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
     </div>
   );
 }
+
 
