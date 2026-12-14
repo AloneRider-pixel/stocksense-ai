@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -82,9 +83,32 @@ def _describe_sources(snapshots: list[dict]) -> str:
     )
 
 
+# Render sets RENDER_GIT_COMMIT on every build; COMMIT_SHA and GIT_COMMIT cover
+# other build paths and local containers. The first non-empty one is the marker.
+_COMMIT_ENV_NAMES = ("COMMIT_SHA", "RENDER_GIT_COMMIT", "GIT_COMMIT")
+
+
+def _commit_marker() -> str:
+    """The revision this process was built from, or "unknown".
+
+    A health check answers whether the process is up, not which code it is
+    running. This field makes "is the new code actually serving" answerable
+    without scraping a bundle hash out of the page HTML.
+    """
+    for name in _COMMIT_ENV_NAMES:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value[:12]
+    return "unknown"
+
+
 @router.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "stocksense-ai"}
+    return {
+        "status": "ok",
+        "service": "stocksense-ai",
+        "commit": _commit_marker(),
+    }
 
 
 _overview_cache: dict[str, object] = {"payload": None, "expires": 0.0}
