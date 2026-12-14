@@ -51,6 +51,7 @@ The demo serves real daily market data (Yahoo Finance for NSE equities, the NIFT
 - **Prediction scope:** zero-volume Gold, silver and FX inputs are unsupported. Historical model versions remain visible; pooled all-symbol statistics are not evidence of per-symbol accuracy.
 - **Paper trading is a simulation:** fills use stored daily closes, not live quotes; there is no slippage, liquidity, or intraday execution model. It is practice software, not a trading system.
 - **Alerts are not real-time:** they evaluate only when new daily bars are ingested and only on close-to-close crossings. They can fire late or not at all if ingestion stalls, and they are not investment advice.
+- **Metals and FX sessions are weekdays only:** the vendor dates a bar on every UTC calendar day, including weekend stubs around the Friday close and the Sunday reopen. Those stubs are dropped at ingest, so gold's latest session is a weekday close. Weekend bars stored before that guard existed were removed (migration `0011_no_weekend_stub_bars`); no forecast, evaluation or account row was touched.
 
 - **Free-tier hosting:** the demo sleeps when idle; first load can take up to a minute while the instance wakes.
 - **Demo, not production:** the deployed instance handles demo traffic only; nothing here is load-tested for production use.
