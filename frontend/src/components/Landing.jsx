@@ -1,0 +1,379 @@
+import { useEffect, useRef, useState } from "react";
+import { api } from "../lib/api";
+import { GITHUB_URL, IS_DEMO } from "../config";
+import Brand from "./Brand";
+import bundled from "../data/lastGood.json";
+
+const CACHE_KEY = "stocksense_last_good_v1";
+
+// Last good public data: the newer of (a) what this browser saved on a previous
+// visit and (b) the snapshot committed with the app. Both carry the time they
+// were taken, and the page labels them as saved copies until live data arrives.
+function readSaved() {
+  let local = null;
+  try {
+    local = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+  } catch {
+    local = null;
+  }
+  const ok = (x) => x && x.saved_at && x.overview;
+  const pick = (x) => {
+    if (!ok(x)) return null;
+    // A saved accuracy payload from before the demo account was excluded
+    // carries the demo's own numbers; never show those as the public record.
+    if (x.accuracy && x.accuracy.scope !== "real") return { ...x, accuracy: null };
+    return x;
+  };
+  const localOk = pick(local);
+  const bundledOk = pick(bundled);
+  if (localOk && (!bundledOk || localOk.saved_at > bundledOk.saved_at)) return localOk;
+  return bundledOk;
+}
+
+function writeSaved(part) {
+  try {
+    const prev = JSON.parse(localStorage.getItem(CACHE_KEY) || "null") || {};
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ ...prev, ...part, saved_at: new Date().toISOString() }));
+  } catch {
+    /* storage unavailable: skip saving */
+  }
+}
+
+const STEPS = [
+  {
+    n: "01",
+    title: "Ingest",
+    body: "Daily bars for the NIFTY 50 universe, spot gold and silver, and USD/INR, EUR/INR and GBP/INR pairs are pulled server-side from Yahoo Finance (Twelve Data for optional US symbols), then stored with provider provenance.",
+  },
+  {
+    n: "02",
+    title: "Features",
+    body: "Returns, moving-average ratios, volatility and volume change are computed only from data available at that point in time.",
+  },
+  {
+    n: "03",
+    title: "Model",
+    body: "A scikit-learn model produces next-period NSE-equity close estimates from supported positive-volume input. Zero-volume gold, silver and FX inputs are not supported for predictions.",
+  },
+  {
+    n: "04",
+    title: "Reconcile",
+    body: "Stored predictions can be scored once matching realized closes are available. Only reconciled records enter the reported statistics; pending forecasts are not scored results.",
+  },
+];
+
+const STACK = ["FastAPI", "PostgreSQL", "Redis", "scikit-learn", "React", "Docker", "GitHub Actions"];
+
+function fmtPct(v, signed = true) {
+  if (v == null) return "—";
+  return (signed && v >= 0 ? "+" : "") + Number(v).toFixed(2) + "%";
+}
+
+export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoError }) {
+  const [saved] = useState(readSaved);
+  const [overview, setOverview] = useState(saved ? saved.overview : null);
+  const [accuracy, setAccuracy] = useState(saved ? saved.accuracy || null : null);
+  const [latest, setLatest] = useState(saved ? saved.latest || null : null);
+  const [live, setLive] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [warming, setWarming] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const warmTimer = useRef(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let attempts = 0;
+    const MAX_ATTEMPTS = 50; // about 8 minutes at 10 s spacing
+    warmTimer.current = setTimeout(() => setWarming(true), 3000);
+    const finish = () => {
+      clearTimeout(warmTimer.current);
+      setWarming(false);
+      setLoaded(true);
+    };
+    // The free-tier backend can answer 503 (BOOTSTRAP_UNAVAILABLE) or time out for
+    // several minutes after idle. Retry quietly instead of showing an empty page.
+    const loadAll = () => {
+      attempts += 1;
+      api("/public/market-overview")
+        .then((data) => {
+          if (cancelled) return;
+          setOverview(data);
+          setLive(true);
+          writeSaved({ overview: data });
+          finish();
+          api("/public/accuracy").then((d) => { if (!cancelled) { setAccuracy(d); if (d?.scope === "real") writeSaved({ accuracy: d }); } }).catch(() => {});
+          api("/public/predictions/latest").then((d) => { if (!cancelled) { setLatest(d); writeSaved({ latest: d }); } }).catch(() => {});
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          const starting = err.status === 503 || err.name === "TimeoutError" || err.name === "AbortError" || err.name === "TypeError";
+          if (starting && attempts < MAX_ATTEMPTS) {
+            setWarming(true);
+            warmTimer.current = setTimeout(loadAll, 10000);
+          } else {
+            // Keep any saved copy on screen; only clear when there is nothing saved.
+            if (!saved) setOverview(null);
+            finish();
+          }
+        });
+    };
+    loadAll();
+    return () => {
+      cancelled = true;
+      clearTimeout(warmTimer.current);
+    };
+  }, []);
+
+  const showingSaved = !live && saved != null && overview === saved.overview;
+  const savedOn = saved ? String(saved.saved_at).slice(0, 10) : "";
+  const predictions = latest?.predictions || [];
+  const fallbackSymbols = overview?.symbols || [];
+  const overall = accuracy?.overall || {};
+  const scored = overall.evaluated_predictions || 0;
+
+  const stats = [
+    { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: scored > 0 && scored < 30 ? "too few to judge accuracy yet" : "reconciled vs real closes" },
+    { label: "Pooled model hit rate", value: overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : null, hint: "scored forecasts from real accounts, all symbols and versions" },
+    { label: "Pooled mean absolute error", value: overall.mae != null ? Number(overall.mae).toFixed(2) : null, hint: "price units pooled across symbols; the percentage figure in the hero is the scale-free one" },
+    { label: "Naive baseline hit rate", value: overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : null, hint: "always-up guess, same period" },
+  ];
+
+  return (
+    <div className="landing">
+      <nav className="landing-nav">
+        <Brand />
+        <div className="landing-nav-links">
+          <a href="#proof">Track record</a>
+          <a href="#how">How it works</a>
+          <a href={GITHUB_URL} target="_blank" rel="noreferrer">Source</a>
+        </div>
+        <div className="landing-nav-actions">
+          <button className="btn-ghost" onClick={onSignIn}>Sign in</button>
+          <button className="btn-primary btn-inline" onClick={onRegister}>Create account</button>
+        </div>
+      </nav>
+
+      <header className="hero">
+        <p className="eyebrow">MARKET INTELLIGENCE PLATFORM</p>
+        <h1>Market history and supported<br />NSE-equity forecasts.</h1>
+        <p className="hero-sub">
+          Explore NSE, gold, silver and INR-pair history in a research sandbox. Forecasts
+          require supported positive-volume inputs: zero-volume gold, silver and FX
+          predictions are not supported. Stored forecasts are scored only when matching
+          realized closes are available.
+        </p>
+        <div className="hero-evidence">
+          {showingSaved && (
+            <p className="warmup-note" role="status">Saved copy from {savedOn} - not live figures</p>
+          )}
+          <div className="hero-evidence-figures">
+            <div><strong>{scored > 0 ? scored : "—"}</strong><span>forecasts scored</span></div>
+            <div><strong>{overall.mape_pct != null ? Number(overall.mape_pct).toFixed(2) + "%" : "—"}</strong><span>average miss (percentage, scale-free)</span></div>
+            <div><strong>{overall.baseline_mape_pct != null ? Number(overall.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><span>last-close persistence, same set</span></div>
+            <div><strong>{overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"}</strong><span>smaller miss than persistence</span></div>
+          </div>
+          <p className="hero-evidence-secondary">
+            {scored > 0 && overall.directional_accuracy_pct != null
+              ? `Direction, shown for completeness: ${Number(overall.directional_accuracy_pct).toFixed(1)}% model vs ${overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"} always-up over the same ${scored} - ${overall.directional_accuracy_pct === overall.baseline_directional_accuracy_pct ? "a tie, so direction alone is no evidence of skill here" : overall.baseline_directional_accuracy_pct != null && overall.directional_accuracy_pct < overall.baseline_directional_accuracy_pct ? "behind the always-up baseline, so the model loses to a coin-flip rule and direction is no evidence of skill here" : "not a like-for-like skill claim on its own"}.`
+              : "Direction has no scored forecasts to compare yet."}
+          </p>
+          <p className="hero-evidence-rule">
+            {scored > 0
+              ? `Forward-only: each forecast is stored before its outcome exists, then scored against the realized close. Only ${scored} forecast${scored === 1 ? " has" : "s have"} been scored so far${scored < 30 ? " - too few to judge accuracy yet" : ""}.`
+              : "Forward-only: each forecast is stored before its outcome exists. None has been scored against a realized close yet."}
+          </p>
+        </div>
+        <div className="hero-cta">
+          <button className="btn-primary btn-hero" onClick={IS_DEMO ? onDemo : onRegister} disabled={demoBusy}>
+            {demoBusy ? "Signing you in..." : "Live dashboard"}
+          </button>
+        </div>
+        {IS_DEMO && (
+          <p className="hero-note">One click signs you in, no signup needed.</p>
+        )}
+        {demoBusy && <p className="warmup-note" role="status">Connecting to the demo. A sleeping server can take several minutes to start. This does not run a forecast.</p>}
+        {demoError && (
+          <div className="error demo-error" role="alert">
+            <span>{demoError}</span>
+            <button className="btn-outline" type="button" onClick={onDemo} disabled={demoBusy}>
+              {demoBusy ? "Retrying…" : "Try again"}
+            </button>
+          </div>
+        )}
+        {warming && (
+          <p className="warmup-note" role="status">
+            {showingSaved
+              ? `Showing a saved copy from ${savedOn} while the live server wakes up (free hosting, can take about 5 minutes after idle). It updates by itself, no need to refresh.`
+              : "The server is waking up (free hosting, can take about 5 minutes after idle). Retrying automatically, no need to refresh."}
+          </p>
+        )}
+        {!warming && showingSaved && loaded && (
+          <p className="warmup-note" role="status">Live data could not be loaded. Showing a saved copy from {savedOn}.</p>
+        )}
+
+        <div className="ticker-strip">
+          {!loaded && predictions.length === 0 && fallbackSymbols.length === 0 &&
+            [0, 1, 2, 3].map((i) => <div className="ticker-card skeleton" key={i} />)}
+          {predictions.length > 0
+            ? (showAll ? predictions : predictions.slice(0, 12)).map((p) => (
+                <div className="ticker-card" key={p.symbol}>
+                  <span className="ticker-symbol">{p.symbol}</span>
+                  <strong>{fmtPct(p.expected_change_pct)}</strong>
+                  <span className={(p.expected_change_pct ?? 0) >= 0 ? "positive" : "negative"}>
+                    predicted {p.prediction_date}
+                  </span>
+                  <small>stored forecast</small>
+                </div>
+              ))
+            : fallbackSymbols.map((s) => (
+                <div className="ticker-card" key={s.symbol}>
+                  <span className="ticker-symbol">{s.symbol}</span>
+                  <strong>{(s.currency === "INR" ? "₹" : "$") + s.close.toLocaleString(s.currency === "INR" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                  <span className={(s.change_pct ?? 0) >= 0 ? "positive" : "negative"}>
+                    {s.change_pct == null ? "—" : fmtPct(s.change_pct)}
+                  </span>
+                  <small>{s.date}</small>
+                </div>
+              ))}
+        </div>
+        {predictions.length > 12 && (
+          <button className="btn-ghost" onClick={() => setShowAll((v) => !v)}>
+            {showAll ? "Show fewer" : `Show all ${predictions.length} stored forecasts`}
+          </button>
+        )}
+        <p className="ticker-source">
+          {(() => {
+            const sampleNote = overview?.is_sample_data
+              ? "Sample data only (not live market data)"
+              : overview?.has_sample_data
+                ? "Includes sample data (not live market data)"
+                : null;
+            const notes = [sampleNote, overview?.has_unrecognized_source ? "Includes an unrecognized data source tag (unverified)" : null].filter(Boolean);
+            const savedTag = showingSaved ? "Saved copy from " + savedOn + " · " : "";
+            if (predictions.length > 0) {
+              const base = savedTag + "Latest stored forecasts · may include pending and scored records";
+              return notes.length ? base + " · " + notes.join(" · ") : base;
+            }
+            if (notes.length) return notes.join(" · ");
+            return overview?.data_source
+              ? savedTag + "Market data · " + overview.data_source + " · may be delayed"
+              : warming ? "Waiting for the server to start" : "No market data loaded yet";
+          })()}
+        </p>
+      </header>
+
+      <section className="section" id="proof">
+        <p className="eyebrow">LIVE TRACK RECORD</p>
+        <h2>Stored results, with limits.</h2>
+          <p className="muted">Historical figures can include older inference versions and pooled all-symbol statistics. They are not per-symbol accuracy evidence, separate validation of corrected latest-bar-v1 inference, or a measure of future returns.</p>
+        <p className="hero-sub">
+          Only stored forecasts with matching realized closes count as scored results.
+          The directional baseline is an always-up guess over the same scored predictions;
+          the per-symbol table also compares percentage error with last-close persistence.
+          Pending forecasts, cached responses and failed saves are not new scored records.
+        </p>
+        <div className="stat-grid">
+          {stats.map((s) => (
+            <article className={"stat-card" + (s.value == null ? " skeleton-card" : "")} key={s.label}>
+              <span>{s.label}</span>
+              <strong>{s.value ?? (loaded ? "Building" : "…")}</strong>
+              <small>{s.value == null && loaded ? "track record fills as predictions get scored" : s.hint}</small>
+            </article>
+          ))}
+        </div>
+        {accuracy?.symbols?.length > 0 && (
+          <div className="accuracy-wrap">
+            <table className="accuracy-table">
+              <thead>
+                <tr>
+                  <th>Symbol</th>
+                  <th>Scored predictions</th>
+                  <th>Model MAPE</th>
+                  <th>Persistence MAPE</th>
+                  <th>Vs baseline</th>
+                  <th>Hit rate</th>
+                </tr>
+              </thead>
+              <tbody>
+                {accuracy.symbols.map((row) => (
+                  <tr key={row.symbol}>
+                    <td>{row.symbol}</td>
+                    <td>{row.evaluated_predictions}</td>
+                    <td>{row.mape_pct == null ? "n/a" : Number(row.mape_pct).toFixed(2) + "%"}</td>
+                    <td>{row.baseline_mape_pct == null ? "n/a" : Number(row.baseline_mape_pct).toFixed(2) + "%"}</td>
+                    <td className={row.improvement_vs_persistence_pct == null ? "" : row.improvement_vs_persistence_pct >= 0 ? "positive" : "negative"}>
+                      {row.improvement_vs_persistence_pct == null ? "n/a" : fmtPct(row.improvement_vs_persistence_pct, true).replace("%", "") + "%"}
+                    </td>
+                    <td>{row.directional_accuracy_pct == null ? "n/a" : Number(row.directional_accuracy_pct).toFixed(1) + "%"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="accuracy-note">
+              Live track record since {overall.first_prediction_date}, not a backtest. Sample
+              sizes are small by design and shown on purpose. Research and engineering project.
+              Not investment advice. Not a SEBI-registered research analyst or investment
+              adviser. Past model performance does not indicate future results. Do not trade
+              on this.
+            </p>
+          </div>
+        )}
+      </section>
+
+      <section className="section" id="how">
+        <p className="eyebrow">HOW IT WORKS</p>
+        <h2>Ingest, featurize, predict, reconcile.</h2>
+        <div className="arch-diagram">
+          {["Twelve Data + Yahoo Finance", "FastAPI ingest", "Feature pipeline", "scikit-learn model", "Prediction store", "Reconciliation"].map((label, i) => (
+            <div className="arch-node" key={label}>
+              <span>{label}</span>
+              {i < 5 && <em>→</em>}
+            </div>
+          ))}
+        </div>
+        <div className="steps">
+          {STEPS.map((s) => (
+            <article className="step-card" key={s.n}>
+              <span className="step-n">{s.n}</span>
+              <h3>{s.title}</h3>
+              <p>{s.body}</p>
+            </article>
+          ))}
+        </div>
+        <div className="stack-row">
+          {STACK.map((s) => <span className="stack-badge" key={s}>{s}</span>)}
+        </div>
+      </section>
+
+      <section className="section landing-final">
+        <h2>Inspect the record, including its limits.</h2>
+        <p className="hero-sub">
+          The dashboard separates stored forecasts, reconciled results and historical
+          backtests. Small samples and older inference versions limit what the numbers
+          can show. Backtests and simulated trading are not live investment performance.
+        </p>
+        <div className="hero-cta">
+          <button className="btn-primary btn-hero" onClick={IS_DEMO ? onDemo : onRegister} disabled={demoBusy}>
+            {demoBusy ? "Signing you in..." : "Open the dashboard"}
+          </button>
+          <button className="btn-outline btn-hero" onClick={onSignIn}>Sign in</button>
+        </div>
+      </section>
+
+      <footer className="landing-footer">
+        <Brand />
+        <div className="stack-row footer-stack">
+          {STACK.map((s) => <span className="stack-badge" key={s}>{s}</span>)}
+        </div>
+        <p>
+          Research and engineering project. Not investment advice. Not a SEBI-registered research analyst or investment adviser. Past model performance does not indicate future results. Do not trade on this. Market data may be
+          delayed. This site runs on free-tier hosting; a cold start can take several minutes.
+          If sign-in times out, wait a moment and retry manually.
+        </p>
+        <p className="muted">
+          Built by Himanshu Bisht with friends · <a href={GITHUB_URL} target="_blank" rel="noreferrer">Source on GitHub</a>
+        </p>
+      </footer>
+    </div>
+  );
+}
