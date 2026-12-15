@@ -14,6 +14,7 @@ from app.api.data_health_routes import router as data_health_router
 from app.api.scanner_routes import router as scanner_router
 from app.api.alert_routes import router as alert_router
 from app.api.wallet_routes import router as wallet_router
+from app.api.portfolio_routes import router as portfolio_router
 from app.auth.routes import router as auth_router
 from app.core.config import settings
 from app.core.logging_config import configure_logging
@@ -205,6 +206,7 @@ app.include_router(auth_router, prefix="/api/v1")
 app.include_router(router, prefix="/api/v1")
 app.include_router(scanner_router, prefix="/api/v1")
 app.include_router(wallet_router, prefix="/api/v1")
+app.include_router(portfolio_router, prefix="/api/v1", tags=["portfolio"])
 app.include_router(alert_router, prefix="/api/v1")
 
 app.include_router(data_health_router, prefix="/api/v1")
