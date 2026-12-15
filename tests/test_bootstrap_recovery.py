@@ -35,15 +35,22 @@ def test_pending_bootstrap_serves_liveness_and_blocks_market(monkeypatch, sessio
             response = client.get('/health/ready')
             assert response.status_code == 503
             assert response.json()['checks']['bootstrap'] == 'pending'
+            # A market read now passes the bootstrap guard while the app starts and is
+            # answered from stored rows, so the account check is what a caller meets first.
             response = client.get('/api/v1/stocks/AAPL/history', headers={'Origin': 'http://localhost:5173'})
             assert response.headers['Access-Control-Allow-Origin'] == 'http://localhost:5173'
-            assert response.status_code == 503
-            assert response.headers['Retry-After'] == '15'
-            assert response.json()['error']['code'] == 'BOOTSTRAP_UNAVAILABLE'
+            assert response.status_code == 401
             # Auth is alive and the demo account exists while market work waits.
             response = client.post('/api/v1/auth/login', json={
                 'email': settings.demo_user_email, 'password': settings.demo_user_password})
             assert response.status_code == 200
+            token = response.json()['access_token']
+            # Nothing stored for this symbol yet and the bootstrap owns the provider
+            # calls, so the answer says "still starting" rather than "not found".
+            response = client.get('/api/v1/stocks/AAPL/history', headers={'Authorization': f'Bearer {token}'})
+            assert response.status_code == 503
+            assert response.headers['Retry-After'] == '15'
+            assert response.json()['error']['code'] == 'BOOTSTRAP_UNAVAILABLE'
             release.set()
     finally:
         release.set()
