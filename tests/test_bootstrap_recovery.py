@@ -44,10 +44,8 @@ def test_pending_bootstrap_serves_liveness_and_blocks_market(monkeypatch, sessio
             response = client.post('/api/v1/auth/login', json={
                 'email': settings.demo_user_email, 'password': settings.demo_user_password})
             assert response.status_code == 200
-            token = response.json()['access_token']
-            # Nothing stored for this symbol yet and the bootstrap owns the provider
-            # calls, so the answer says "still starting" rather than "not found".
-            response = client.get('/api/v1/stocks/AAPL/history', headers={'Authorization': f'Bearer {token}'})
+            # Work that needs a trained model is still refused while the bootstrap runs.
+            response = client.post('/api/v1/predict', json={'symbol': 'AAPL'})
             assert response.status_code == 503
             assert response.headers['Retry-After'] == '15'
             assert response.json()['error']['code'] == 'BOOTSTRAP_UNAVAILABLE'
