@@ -87,3 +87,16 @@ def test_failed_bootstrap_still_blocks_market_reads(monkeypatch, session_factory
         assert blocked.json()["error"]["code"] == "BOOTSTRAP_UNAVAILABLE"
     finally:
         app.state.bootstrap_status = "ready"
+
+
+def test_portfolio_risk_passes_the_guard_while_bootstrap_is_pending(monkeypatch, session_factory):
+    """It reads stored closes, so it should meet the account check, not a 503."""
+    app.state.bootstrap_status = "pending"
+    try:
+        response = _client(monkeypatch, session_factory).post(
+            "/api/v1/portfolio/risk",
+            json={"holdings": [{"symbol": "RELIANCE", "quantity": 1, "average_cost": 1000}]},
+        )
+        assert response.status_code == 401, response.text
+    finally:
+        app.state.bootstrap_status = "ready"

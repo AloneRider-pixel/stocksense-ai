@@ -111,6 +111,7 @@ async def bootstrap_guard(request: Request, call_next):
                     "/api/v1/screener",
                     "/api/v1/predictions",
                     "/api/v1/watchlist",
+                    "/api/v1/portfolio",
                     "/api/v1/wallet",
                     "/api/v1/alerts",
                 )
