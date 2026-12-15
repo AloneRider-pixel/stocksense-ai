@@ -98,9 +98,14 @@ async def bootstrap_guard(request: Request, call_next):
     # page. They skip their own provider calls in that window (see the routes),
     # so they do not compete with the bootstrap. Anything that needs a model
     # (/predict, /backtest) and every write stays gated until bootstrap ends.
+    # The portfolio risk call carries the holdings in a body, so it is a POST that
+    # only reads stored closes; everything else here is a GET.
+    reads_stored_rows = request.method == "GET" or (
+        request.method == "POST" and path.startswith("/api/v1/portfolio")
+    )
     serves_stored_rows = (
         status == "pending"
-        and request.method == "GET"
+        and reads_stored_rows
         and (
             exempt
             or path.startswith(
