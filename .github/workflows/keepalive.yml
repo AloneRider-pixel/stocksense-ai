@@ -6,20 +6,43 @@ permissions:
 
 # Render's free tier sleeps a service after 15 minutes without traffic, and a
 # sleeping backend takes minutes to wake - long enough that someone opening the
-# demo link can give up. Pinging the public health endpoints on a schedule
-# keeps the free services warm at zero cost. This only ever calls public,
-# unauthenticated health endpoints; it sends no credentials and touches no
-# user data.
+# demo link gives up. Pinging the public health endpoints keeps the free service
+# warm at zero cost.
+#
+# Why a loop instead of a short interval: GitHub throttles scheduled workflows
+# on low-activity repositories. The previous version asked for every 14 minutes
+# and actually ran about every 11-16 HOURS (measured 2026-12-12 to 2026-12-15:
+# 03:57, 19:27, 08:06, 23:45, 11:21, 08:50 UTC), so the demo was asleep for most
+# of every day. A shorter cron would be throttled the same way. Instead each
+# scheduled fire holds one job open and pings every 10 minutes for about 5h45m,
+# so four fires a day cover most of the clock even when GitHub delays a run.
+# This still is not a guarantee: GitHub can skip a scheduled run entirely, and
+# the app answers from stored rows while it warms up, which is why the market
+# routes no longer 503 during a cold start.
 on:
   schedule:
-    - cron: "*/14 * * * *"
+    # Four fires a day; each one covers roughly six hours of pings.
+    - cron: "17 */6 * * *"
   workflow_dispatch:
+
+concurrency:
+  group: keep-demo-warm
+  cancel-in-progress: false
 
 jobs:
   ping:
     runs-on: ubuntu-latest
+    # GitHub's maximum job duration is six hours; 34 pings x 10 minutes stays inside it.
+    timeout-minutes: 355
     steps:
-      - name: Ping frontend
-        run: curl -fsS -o /dev/null -w "frontend %{http_code}\n" https://stocksense-ai-demo.onrender.com/
-      - name: Ping backend liveness
-        run: curl -fsS -o /dev/null -w "backend %{http_code}\n" https://stocksense-ai-zvo7.onrender.com/health/live
+      - name: Ping both services every 10 minutes
+        run: |
+          set -u
+          for i in $(seq 1 34); do
+            echo "ping $i at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            curl -fsS -m 30 -o /dev/null -w "frontend %{http_code} %{time_total}s\n" \
+              https://stocksense-ai-demo.onrender.com/ || echo "frontend ping failed"
+            curl -fsS -m 90 -o /dev/null -w "backend %{http_code} %{time_total}s\n" \
+              https://stocksense-ai-zvo7.onrender.com/health/live || echo "backend ping failed"
+            if [ "$i" -lt 34 ]; then sleep 600; fi
+          done
