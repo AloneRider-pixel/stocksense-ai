@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     allowed_hosts: str = "*"
 
     market_data_provider: str = "twelve_data"
+    # Which market-data feed serves bars: "current" (the provider chain in use today),
+    # or a licensed feed ("kite_connect", "truedata") once its credentials exist.
+    market_data_feed: str = "current"
     benchmark_index_symbol: str = "NIFTY50"
     demo_seed_max_symbols: int = 20
     log_level: str = "INFO"
