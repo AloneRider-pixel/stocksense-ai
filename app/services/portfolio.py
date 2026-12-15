@@ -154,7 +154,11 @@ def analyse(
         notes.append("One priced holding: concentration is total, so treat every risk figure as that single stock's.")
 
     symbols = [s for s, _, _, _ in priced]
-    sessions, series = _aligned_series(closes, symbols) if symbols else ([], {})
+    # The comparison window is the sessions where every holding AND the index have a
+    # close, so the excess return is measured over one window rather than two.
+    compare = index_symbol if index_symbol in closes else None
+    window_symbols = symbols + ([compare] if compare else [])
+    sessions, series = _aligned_series(closes, window_symbols) if window_symbols else ([], {})
     if len(sessions) > risk_window:
         sessions = sessions[-risk_window:]
         series = {s: values[-risk_window:] for s, values in series.items()}
@@ -197,14 +201,12 @@ def analyse(
                 (portfolio_values[-1] / portfolio_values[0] - 1.0) * 100.0, 2
             )
 
-        index_series = closes.get(index_symbol, {})
-        index_values = [index_series.get(d) for d in sessions]
-        if all(v is not None for v in index_values) and index_values[0]:
+        index_values = series.get(compare) if compare else None
+        if index_values and index_values[0]:
             index_returns = _returns([float(v) for v in index_values])
-            if index_values[-1] is not None:
-                risk["index_return_pct"] = round(
-                    (float(index_values[-1]) / float(index_values[0]) - 1.0) * 100.0, 2
-                )
+            risk["index_return_pct"] = round(
+                (float(index_values[-1]) / float(index_values[0]) - 1.0) * 100.0, 2
+            )
             if risk["portfolio_return_pct"] is not None and risk["index_return_pct"] is not None:
                 risk["excess_return_pct"] = round(
                     float(risk["portfolio_return_pct"]) - float(risk["index_return_pct"]), 2
@@ -223,11 +225,12 @@ def analyse(
                     risk["beta_vs_index"] = round(cov / vi, 3)
                     risk["correlation_vs_index"] = round(cov / sqrt(vx * vi), 3)
         else:
-            risk["reason"] = f"No {index_symbol} closes over the same sessions, so the comparison is not available."
+            risk["reason"] = f"No {index_symbol} closes are stored, so the comparison is not available."
 
     notes.append(
         "Computed from stored daily closes only: no intraday prices, no dividends or splits, "
-        "and the window is the sessions where every holding has a close."
+        "and the window is the sessions where every holding and the "
+        f"{index_symbol} have a close, so the comparison covers one window."
     )
     notes.append(
         "Risk figures are history, not a forecast. Volatility and drawdown describe what these "

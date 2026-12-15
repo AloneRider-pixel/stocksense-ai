@@ -102,3 +102,23 @@ def test_a_symbol_with_no_stored_close_is_reported_not_guessed():
 def test_no_priced_holdings_is_its_own_status():
     result = analyse([Holding("ZZZ", 5, 10.0)], {})
     assert result["status"] == "no_priced_holdings"
+
+
+def test_window_shrinks_to_where_the_index_also_has_closes():
+    """A short index history must shorten the comparison window, not null it out."""
+    sessions = 60
+    aaa = [100.0 + i for i in range(sessions)]
+    bbb = [50.0 + i * 0.2 for i in range(sessions)]
+    index = [1000.0 + i + (6.0 if i % 3 == 0 else 0.0) for i in range(sessions)]
+    start = date(2026, 1, 1)
+    closes = {"AAA": _series(start, aaa), "BBB": _series(start, bbb)}
+    # The index only has the last 40 sessions stored.
+    closes[INDEX] = {start + timedelta(days=20 + i): value for i, value in enumerate(index[20:])}
+
+    result = analyse([Holding("AAA", 1, 100.0), Holding("BBB", 1, 50.0)], closes)
+    risk = result["risk"]
+
+    assert risk["sessions"] == 40
+    assert risk["index_return_pct"] is not None
+    assert risk["excess_return_pct"] is not None
+    assert risk["window_start"] == (start + timedelta(days=20)).isoformat()
