@@ -5,7 +5,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -101,7 +101,7 @@ def _latest_bars(repository: MarketDataRepository, symbol: str) -> list:
     "/public/market-overview",
     dependencies=[Depends(enforce_public_rate_limit)],
 )
-def public_market_overview() -> dict[str, object]:
+def public_market_overview(request: Request) -> dict[str, object]:
     """Landing-page snapshot: latest stored close for each configured symbol.
 
     Unauthenticated and cached briefly in-process. When a symbol has no stored
@@ -113,9 +113,13 @@ def public_market_overview() -> dict[str, object]:
     if cached is not None and now < float(_overview_cache.get("expires", 0.0)):
         return cached  # type: ignore[return-value]
 
+    # During a cold start the bootstrap is already ingesting bars; this request
+    # answers from what is stored and spends no provider budget of its own.
+    starting = bool(getattr(request.state, "bootstrap_pending", False))
+
     session = get_session()
     snapshots: list[dict[str, object]] = []
-    ingest_budget = _OVERVIEW_INGEST_BUDGET
+    ingest_budget = 0 if starting else _OVERVIEW_INGEST_BUDGET
     try:
         repository = MarketDataRepository(session)
         provider = None
@@ -222,8 +226,9 @@ def public_market_overview() -> dict[str, object]:
         if snapshots and missing == 0
         else _OVERVIEW_EMPTY_CACHE_TTL_SECONDS
     )
-    _overview_cache["payload"] = payload
-    _overview_cache["expires"] = now + ttl
+    if not starting:
+        _overview_cache["payload"] = payload
+        _overview_cache["expires"] = now + ttl
     return payload
 
 
@@ -525,6 +530,7 @@ def ingest_market_data(
     dependencies=[Depends(enforce_rate_limit)],
 )
 def stock_history(
+    request: Request,
     symbol: str,
     limit: int = Query(default=100, ge=1, le=5000),
 ) -> list[dict[str, object]]:
@@ -553,7 +559,10 @@ def stock_history(
             - timedelta(minutes=settings.market_data_refresh_interval_minutes)
         )
 
-        if len(stored) < limit or stale:
+        # While the bootstrap is warming up, answer from stored rows and leave the
+        # provider to the bootstrap instead of stacking another ingest on it.
+        starting = bool(getattr(request.state, "bootstrap_pending", False))
+        if (len(stored) < limit or stale) and not starting:
             try:
                 provider = get_provider_for_symbol(normalized)
                 bars = provider.history(normalized, limit=limit)
@@ -590,6 +599,17 @@ def stock_history(
                     ) from exc
 
         if not stored:
+            if starting:
+                # Nothing stored for this symbol yet and the bootstrap owns the
+                # provider calls: say it is still starting rather than "not found".
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail={
+                        "code": "BOOTSTRAP_UNAVAILABLE",
+                        "message": "Market data and models are still starting. Wait a moment and retry.",
+                    },
+                    headers={"Retry-After": "15"},
+                )
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail={
