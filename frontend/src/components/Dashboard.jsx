@@ -309,9 +309,16 @@ export default function Dashboard({ user, onSignOut }) {
   // disagree. An account's own scored subset is still reported beside it and stays in Model evaluation.
   const trackRecord = publicRecord || evaluation || null;
   const trackRecordSource = publicRecord ? "public record, real accounts only (demo forecasts excluded)" : "this account";
+  // A count on its own reads as a product with one data point. The window it covers is the
+  // part that makes the number checkable.
+  const scoredWindow = trackRecord?.first_prediction_date
+    ? trackRecord.first_prediction_date === trackRecord.last_prediction_date
+      ? `, ${trackRecord.first_prediction_date}`
+      : `, ${trackRecord.first_prediction_date} to ${trackRecord.last_prediction_date}`
+    : "";
   const trackRecordScope = publicRecord && ownScored > 0
-    ? `${trackRecord?.evaluated_predictions ?? 0} scored forecasts; ${trackRecordSource} · this account: ${ownScored}`
-    : `${trackRecord?.evaluated_predictions ?? 0} scored forecasts; ${trackRecordSource}`;
+    ? `${trackRecord?.evaluated_predictions ?? 0} scored forecasts${scoredWindow}; ${trackRecordSource} · this account: ${ownScored}`
+    : `${trackRecord?.evaluated_predictions ?? 0} scored forecasts${scoredWindow}; ${trackRecordSource}`;
 
   return (
     <div className="app-shell">
