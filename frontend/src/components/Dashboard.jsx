@@ -6,6 +6,7 @@ import PriceChart from "./PriceChart";
 import EquityChart from "./EquityChart";
 import PredActualChart from "./PredActualChart";
 import Scanner from "./Scanner";
+import Portfolio from "./Portfolio";
 import Wallet from "./Wallet";
 import Alerts from "./Alerts";
 import NotificationBell from "./NotificationBell";
@@ -32,6 +33,7 @@ const TAB_TITLES = {
   activity: "Prediction activity",
   evaluation: "Model evaluation",
   backtest: "Backtest",
+  portfolio: "Portfolio risk",
   wallet: "Paper wallet",
   alerts: "Alerts",
 };
@@ -313,6 +315,7 @@ export default function Dashboard({ user, onSignOut }) {
           <button type="button" aria-current={tab === "evaluation" ? "page" : undefined} className={tab === "evaluation" ? "active" : ""} onClick={() => setTab("evaluation")}>Model evaluation</button>
           <button type="button" aria-current={tab === "backtest" ? "page" : undefined} className={tab === "backtest" ? "active" : ""} onClick={() => setTab("backtest")}>Backtest</button>
           <button type="button" aria-current={tab === "wallet" ? "page" : undefined} className={tab === "wallet" ? "active" : ""} onClick={() => setTab("wallet")}>Paper wallet</button>
+          <button type="button" aria-current={tab === "portfolio" ? "page" : undefined} className={tab === "portfolio" ? "active" : ""} onClick={() => setTab("portfolio")}>Portfolio risk</button>
           <button type="button" aria-current={tab === "alerts" ? "page" : undefined} className={tab === "alerts" ? "active" : ""} onClick={() => setTab("alerts")}>Alerts</button>
           <button type="button" aria-current={tab === "datahealth" ? "page" : undefined} className={tab === "datahealth" ? "active" : ""} onClick={() => setTab("datahealth")}>Data health</button>
         </nav>
@@ -483,6 +486,7 @@ export default function Dashboard({ user, onSignOut }) {
 
         {tab === "datahealth" && <DataHealth />}
         {tab === "scanner" && <Scanner />}
+        {tab === "portfolio" && <Portfolio />}
         {tab === "wallet" && <Wallet symbols={symbols} />}
         {tab === "alerts" && <Alerts symbols={symbols} />}
 
