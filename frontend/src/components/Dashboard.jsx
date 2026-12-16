@@ -80,6 +80,7 @@ export default function Dashboard({ user, onSignOut }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [dataSource, setDataSource] = useState("");
+  const [freshness, setFreshness] = useState(null);
   const [sourceFlags, setSourceFlags] = useState({ sample: false, mixed: false, unknown: false });
   const [symbolQuery, setSymbolQuery] = useState("");
   const [publicAccuracy, setPublicAccuracy] = useState(null);
@@ -101,6 +102,16 @@ export default function Dashboard({ user, onSignOut }) {
           setSymbols(list);
           setSymbol((cur) => (list.includes(cur) ? cur : list[0]));
           setDataSource(ov.data_source || "");
+          // The as-of date belongs on the first screen: a feed that stops updating has to be
+          // obvious to a visitor, not something they find by opening a tab called Data health.
+          const dates = ov.symbols.map((s) => s.date).filter(Boolean).sort();
+          const newest = dates[dates.length - 1] || null;
+          setFreshness({
+            newest,
+            behind: ov.symbols.filter((s) => s.date && newest && s.date < newest).length,
+            total: ov.symbols.length,
+            refreshed: ov.refreshed_at || null,
+          });
           setSourceFlags({ sample: !!ov.is_sample_data, mixed: !!ov.has_sample_data && !ov.is_sample_data, unknown: !!ov.has_unrecognized_source });
           setSymbolMeta((prev) => {
             const next = { ...prev };
@@ -329,6 +340,18 @@ export default function Dashboard({ user, onSignOut }) {
             <p className="eyebrow">{(TAB_TITLES[tab] || "Overview").toUpperCase()}</p>
             <h1>{tab === "datahealth" ? "Data evidence" : `Good evening, ${firstName}`}</h1>
             <p className="muted">{tab === "datahealth" ? "Stored coverage, missing checks and source-use limits." : (dataSource ? "Market data: " + dataSource + ". " : "") + "Model signals and a scored prediction record."}</p>
+            {freshness && freshness.newest && (
+              <p className="source-line" data-testid="source-as-of">
+                Newest stored close <strong>{freshness.newest}</strong> across {freshness.total} symbols
+                {freshness.behind > 0
+                  ? ` · ${freshness.behind} behind that date`
+                  : " · every symbol on the same date"}
+                {freshness.refreshed
+                  ? ` · checked ${new Date(freshness.refreshed).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`
+                  : ""}
+                . May be delayed.
+              </p>
+            )}
             {(sourceFlags.sample || sourceFlags.mixed || sourceFlags.unknown) && (
               <div className="error" role="status" data-testid="source-warning">
                 {sourceFlags.sample && <p>All stored data is sample data, not live market data.</p>}

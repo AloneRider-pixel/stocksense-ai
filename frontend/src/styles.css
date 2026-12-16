@@ -865,3 +865,5 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
 .file-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .table.portfolio-grid .row, .table-head.portfolio-grid { grid-template-columns: 1.1fr .5fr 1fr 1fr .8fr .9fr; }
 .portfolio ul { margin: 10px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 1.6; }
+.source-line { margin: 8px 0 0; font-size: 12.5px; color: #7f93ad; }
+.source-line strong { color: #d7e3f2; }
