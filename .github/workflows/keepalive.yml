@@ -21,8 +21,12 @@ permissions:
 # routes no longer 503 during a cold start.
 on:
   schedule:
-    # Four fires a day; each one covers roughly six hours of pings.
-    - cron: "17 */6 * * *"
+    # Every four hours, each fire covering nearly six. The overlap is the point:
+    # GitHub delays scheduled runs by minutes to hours, and a fire that starts late
+    # still lands inside the previous job's coverage instead of leaving a gap. With
+    # fires every six hours the gap between one job ending and the next starting is
+    # what let the instance sleep at 04:35 UTC on 16 December.
+    - cron: "17 */4 * * *"
   workflow_dispatch:
 
 concurrency:
