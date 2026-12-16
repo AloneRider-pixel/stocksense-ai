@@ -101,12 +101,18 @@ def _latest_bars(repository: MarketDataRepository, symbol: str) -> list:
     "/public/market-overview",
     dependencies=[Depends(enforce_public_rate_limit)],
 )
-def public_market_overview(request: Request) -> dict[str, object]:
+def public_market_overview(
+    request: Request,
+    refresh: bool = Query(default=False),
+) -> dict[str, object]:
     """Landing-page snapshot: latest stored close for each configured symbol.
 
-    Unauthenticated and cached briefly in-process. When a symbol has no stored
-    bars (or they are stale), a small per-request budget of provider calls
-    backfills it; failures fall back to whatever is stored.
+    Unauthenticated and cached briefly in-process. It answers from stored rows and
+    spends no provider budget: a page load waited up to 75 seconds while this route
+    called providers for eight symbols, so the first screen sat on "Loading" long
+    enough to read as broken. The daily refresh job keeps the bars current now, and
+    the as-of line reports how current they are. `?refresh=true` still spends the
+    old per-request budget for anyone who wants that behaviour deliberately.
     """
     now = time.time()
     cached = _overview_cache.get("payload")
@@ -119,6 +125,9 @@ def public_market_overview(request: Request) -> dict[str, object]:
 
     session = get_session()
     snapshots: list[dict[str, object]] = []
+    # Only a symbol with nothing stored is fetched here, so a first run on an empty
+    # database still fills the page. Staleness is the daily refresh job's problem:
+    # spending provider calls per page load is what made this route take up to 75s.
     ingest_budget = 0 if starting else _OVERVIEW_INGEST_BUDGET
     try:
         repository = MarketDataRepository(session)
@@ -137,7 +146,7 @@ def public_market_overview(request: Request) -> dict[str, object]:
                 < datetime.now(timezone.utc)
                 - timedelta(minutes=settings.market_data_refresh_interval_minutes)
             )
-            if stale and ingest_budget > 0:
+            if (not stored or (refresh and stale)) and ingest_budget > 0:
                 try:
                     provider = get_provider_for_symbol(symbol)
                     bars = provider.history(symbol, limit=2)

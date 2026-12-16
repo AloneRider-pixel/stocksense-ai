@@ -867,3 +867,24 @@ def test_public_accuracy_publishes_real_accounts_and_labels_the_demo_scope(
     assert "not the published track record" in everything["methodology"]
 
     assert client.get("/api/v1/public/accuracy?scope=everything").status_code == 422
+
+
+def test_overview_serves_stored_rows_without_calling_a_provider(
+    client, fresh_overview_cache, session_factory, monkeypatch
+):
+    """A page load must not wait on providers: it answers from what is stored."""
+    monkeypatch.setattr(settings, "market_data_provider", "csv")
+    monkeypatch.setattr(settings, "market_data_symbols", "RELIANCE")
+    monkeypatch.setattr(settings, "nse_symbols", "")
+    _seed_bars(session_factory, "RELIANCE", ["yfinance_nse", "yfinance_nse"])
+
+    def _no_provider_calls(_symbol):
+        raise AssertionError("the overview must answer from stored rows, not a provider call")
+
+    monkeypatch.setattr(api_routes, "get_provider_for_symbol", _no_provider_calls)
+
+    response = client.get("/api/v1/public/market-overview")
+
+    assert response.status_code == 200, response.text
+    symbols = {row["symbol"] for row in response.json()["symbols"]}
+    assert "RELIANCE" in symbols
