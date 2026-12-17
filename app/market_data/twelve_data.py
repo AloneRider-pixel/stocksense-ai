@@ -7,6 +7,7 @@ import httpx
 
 from app.core.config import settings
 from app.market_data.base import MarketBar
+from app.market_data.redact import scrub_secrets
 
 
 class TwelveDataError(RuntimeError):
@@ -56,7 +57,7 @@ class TwelveDataProvider:
                 if attempt < 2:
                     time.sleep(0.5 * (2**attempt))
 
-        raise TwelveDataError(f"Market data request failed: {last_error}") from last_error
+        raise TwelveDataError(f"Market data request failed: {scrub_secrets(str(last_error))}") from last_error
 
     @staticmethod
     def _to_bar(symbol: str, item: dict[str, str]) -> MarketBar:

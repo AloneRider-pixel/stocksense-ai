@@ -29,6 +29,7 @@ from app.services.indicators import compute_indicators
 from app.services.screener import screen_universe
 from app.market_data.ingestion import MarketDataIngestionService
 from app.services.post_ingest import run_post_ingest
+from app.market_data.redact import scrub_secrets
 from app.market_data.twelve_data import TwelveDataError
 from app.services.cache import PredictionCache
 from app.services.predictor import ModelIncompatibleError, Predictor
@@ -529,7 +530,7 @@ def ingest_market_data(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail={
                 "code": "MARKET_DATA_PROVIDER_ERROR",
-                "message": str(exc),
+                "message": scrub_secrets(str(exc)),
             },
         ) from exc
 
@@ -603,7 +604,7 @@ def stock_history(
                         status_code=status.HTTP_502_BAD_GATEWAY,
                         detail={
                             "code": "MARKET_DATA_PROVIDER_ERROR",
-                            "message": str(exc),
+                            "message": scrub_secrets(str(exc)),
                         },
                     ) from exc
 

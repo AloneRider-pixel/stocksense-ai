@@ -38,3 +38,38 @@ def test_ingest_reports_a_provider_failure_as_502_not_500(client, auth_headers, 
 
     assert response.status_code == 502, response.text
     assert response.json()["error"]["code"] == "MARKET_DATA_PROVIDER_ERROR"
+
+
+def test_provider_error_never_returns_the_vendor_api_key(client, auth_headers, monkeypatch):
+    """The error body names the failure, not our credential."""
+    from app.market_data.redact import scrub_secrets
+
+    headers, _ = auth_headers
+    secret = "e4cf58c162374db7b0b7c89f81df9cff"
+
+    assert secret not in scrub_secrets(
+        f"Client error '404 Not Found' for url 'https://api.twelvedata.com/time_series"
+        f"?symbol=TATAMOTORS&interval=1day&apikey={secret}'"
+    )
+    assert "apikey=***" in scrub_secrets(f"https://api.twelvedata.com/time_series?apikey={secret}&interval=1day")
+    assert scrub_secrets("no credentials here") == "no credentials here"
+
+    from app.market_data.twelve_data import TwelveDataError
+
+    class _Leaky:
+        name = "twelve_data"
+
+        def history(self, symbol, limit=100):
+            raise TwelveDataError(
+                "Market data request failed: Client error '401 Unauthorized' for url "
+                f"'https://api.twelvedata.com/time_series?symbol={symbol}&apikey={secret}'"
+            )
+
+    monkeypatch.setattr(api_routes, "get_provider_for_symbol", lambda symbol: _Leaky())
+
+    response = client.post("/api/v1/stocks/RELIANCE/ingest", headers=headers)
+
+    assert response.status_code == 502
+    body = response.text
+    assert secret not in body, body
+    assert "apikey=***" in body
