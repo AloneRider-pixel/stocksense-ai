@@ -45,7 +45,7 @@ def test_provider_error_never_returns_the_vendor_api_key(client, auth_headers, m
     from app.market_data.redact import scrub_secrets
 
     headers, _ = auth_headers
-    secret = "e4cf58c162374db7b0b7c89f81df9cff"
+    secret = "0123456789abcdef0123456789abcdef"  # synthetic; never a real credential
 
     assert secret not in scrub_secrets(
         f"Client error '404 Not Found' for url 'https://api.twelvedata.com/time_series"
