@@ -524,7 +524,7 @@ def ingest_market_data(
 ) -> dict[str, int | str]:
     try:
         return _ingest_symbol(symbol, limit)
-    except (ValueError, TwelveDataError) as exc:
+    except (ValueError, TwelveDataError, YFinanceError) as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail={
