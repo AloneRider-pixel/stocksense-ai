@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -29,6 +30,7 @@ from app.services.indicators import compute_indicators
 from app.services.screener import screen_universe
 from app.market_data.ingestion import MarketDataIngestionService
 from app.services.post_ingest import run_post_ingest
+from app.market_data.redact import scrub_secrets
 from app.market_data.twelve_data import TwelveDataError
 from app.services.cache import PredictionCache
 from app.services.predictor import ModelIncompatibleError, Predictor
@@ -82,9 +84,32 @@ def _describe_sources(snapshots: list[dict]) -> str:
     )
 
 
+# Render sets RENDER_GIT_COMMIT on every build; COMMIT_SHA and GIT_COMMIT cover
+# other build paths and local containers. The first non-empty one is the marker.
+_COMMIT_ENV_NAMES = ("COMMIT_SHA", "RENDER_GIT_COMMIT", "GIT_COMMIT")
+
+
+def _commit_marker() -> str:
+    """The revision this process was built from, or "unknown".
+
+    A health check answers whether the process is up, not which code it is
+    running. This field makes "is the new code actually serving" answerable
+    without scraping a bundle hash out of the page HTML.
+    """
+    for name in _COMMIT_ENV_NAMES:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value[:12]
+    return "unknown"
+
+
 @router.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "stocksense-ai"}
+    return {
+        "status": "ok",
+        "service": "stocksense-ai",
+        "commit": _commit_marker(),
+    }
 
 
 _overview_cache: dict[str, object] = {"payload": None, "expires": 0.0}
@@ -101,21 +126,34 @@ def _latest_bars(repository: MarketDataRepository, symbol: str) -> list:
     "/public/market-overview",
     dependencies=[Depends(enforce_public_rate_limit)],
 )
-def public_market_overview() -> dict[str, object]:
+def public_market_overview(
+    request: Request,
+    refresh: bool = Query(default=False),
+) -> dict[str, object]:
     """Landing-page snapshot: latest stored close for each configured symbol.
 
-    Unauthenticated and cached briefly in-process. When a symbol has no stored
-    bars (or they are stale), a small per-request budget of provider calls
-    backfills it; failures fall back to whatever is stored.
+    Unauthenticated and cached briefly in-process. It answers from stored rows and
+    spends no provider budget: a page load waited up to 75 seconds while this route
+    called providers for eight symbols, so the first screen sat on "Loading" long
+    enough to read as broken. The daily refresh job keeps the bars current now, and
+    the as-of line reports how current they are. `?refresh=true` still spends the
+    old per-request budget for anyone who wants that behaviour deliberately.
     """
     now = time.time()
     cached = _overview_cache.get("payload")
     if cached is not None and now < float(_overview_cache.get("expires", 0.0)):
         return cached  # type: ignore[return-value]
 
+    # During a cold start the bootstrap is already ingesting bars; this request
+    # answers from what is stored and spends no provider budget of its own.
+    starting = bool(getattr(request.state, "bootstrap_pending", False))
+
     session = get_session()
     snapshots: list[dict[str, object]] = []
-    ingest_budget = _OVERVIEW_INGEST_BUDGET
+    # Only a symbol with nothing stored is fetched here, so a first run on an empty
+    # database still fills the page. Staleness is the daily refresh job's problem:
+    # spending provider calls per page load is what made this route take up to 75s.
+    ingest_budget = 0 if starting else _OVERVIEW_INGEST_BUDGET
     try:
         repository = MarketDataRepository(session)
         provider = None
@@ -133,7 +171,7 @@ def public_market_overview() -> dict[str, object]:
                 < datetime.now(timezone.utc)
                 - timedelta(minutes=settings.market_data_refresh_interval_minutes)
             )
-            if stale and ingest_budget > 0:
+            if (not stored or (refresh and stale)) and ingest_budget > 0:
                 try:
                     provider = get_provider_for_symbol(symbol)
                     bars = provider.history(symbol, limit=2)
@@ -222,8 +260,9 @@ def public_market_overview() -> dict[str, object]:
         if snapshots and missing == 0
         else _OVERVIEW_EMPTY_CACHE_TTL_SECONDS
     )
-    _overview_cache["payload"] = payload
-    _overview_cache["expires"] = now + ttl
+    if not starting:
+        _overview_cache["payload"] = payload
+        _overview_cache["expires"] = now + ttl
     return payload
 
 
@@ -521,12 +560,12 @@ def ingest_market_data(
 ) -> dict[str, int | str]:
     try:
         return _ingest_symbol(symbol, limit)
-    except (ValueError, TwelveDataError) as exc:
+    except (ValueError, TwelveDataError, YFinanceError) as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail={
                 "code": "MARKET_DATA_PROVIDER_ERROR",
-                "message": str(exc),
+                "message": scrub_secrets(str(exc)),
             },
         ) from exc
 
@@ -536,6 +575,7 @@ def ingest_market_data(
     dependencies=[Depends(enforce_rate_limit)],
 )
 def stock_history(
+    request: Request,
     symbol: str,
     limit: int = Query(default=100, ge=1, le=5000),
 ) -> list[dict[str, object]]:
@@ -564,7 +604,10 @@ def stock_history(
             - timedelta(minutes=settings.market_data_refresh_interval_minutes)
         )
 
-        if len(stored) < limit or stale:
+        # While the bootstrap is warming up, answer from stored rows and leave the
+        # provider to the bootstrap instead of stacking another ingest on it.
+        starting = bool(getattr(request.state, "bootstrap_pending", False))
+        if (len(stored) < limit or stale) and not starting:
             try:
                 provider = get_provider_for_symbol(normalized)
                 bars = provider.history(normalized, limit=limit)
@@ -596,11 +639,22 @@ def stock_history(
                         status_code=status.HTTP_502_BAD_GATEWAY,
                         detail={
                             "code": "MARKET_DATA_PROVIDER_ERROR",
-                            "message": str(exc),
+                            "message": scrub_secrets(str(exc)),
                         },
                     ) from exc
 
         if not stored:
+            if starting:
+                # Nothing stored for this symbol yet and the bootstrap owns the
+                # provider calls: say it is still starting rather than "not found".
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail={
+                        "code": "BOOTSTRAP_UNAVAILABLE",
+                        "message": "Market data and models are still starting. Wait a moment and retry.",
+                    },
+                    headers={"Retry-After": "15"},
+                )
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail={

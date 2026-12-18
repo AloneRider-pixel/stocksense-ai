@@ -78,7 +78,7 @@ _NIFTY50_NAMES = {
     "SHRIRAMFIN": "Shriram Finance",
     "SUNPHARMA": "Sun Pharmaceutical",
     "TATACONSUM": "Tata Consumer Products",
-    "TATAMOTORS": "Tata Motors",
+    "TMPV": "Tata Motors Passenger Vehicles",
     "TATASTEEL": "Tata Steel",
     "TCS": "Tata Consultancy Services",
     "TECHM": "Tech Mahindra",
