@@ -22,8 +22,8 @@ jobs:
       - name: Ingest, score, then forecast each symbol once
         env:
           API: https://stocksense-ai-zvo7.onrender.com/api/v1
-          DEMO_EMAIL: reviewer@stocksense.app
-          DEMO_PASSWORD: Demo1234!
+          DEMO_EMAIL: ${{ secrets.DEMO_USER_EMAIL }}
+          DEMO_PASSWORD: ${{ secrets.DEMO_USER_PASSWORD }}
           SYMBOLS: >-
             RELIANCE TCS INFY SBIN ITC LT SUNPHARMA KOTAKBANK AXISBANK ICICIBANK
             HDFCBANK SBILIFE SHRIRAMFIN BAJFINANCE BAJAJ-AUTO MARUTI M&M TATASTEEL
