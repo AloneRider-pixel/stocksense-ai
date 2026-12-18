@@ -267,7 +267,16 @@ def public_market_overview(
 
 
 _accuracy_cache: dict[str, object] = {"payload": None, "key": None, "expires": 0.0}
-_ACCURACY_CACHE_TTL_SECONDS = 600.0
+
+
+def invalidate_accuracy_cache() -> None:
+    """Drop the cached public record. A scoring pass must never leave a stale claim on the page."""
+    _accuracy_cache["payload"] = None
+    _accuracy_cache["key"] = None
+    _accuracy_cache["expires"] = 0.0
+# Short enough that a scoring pass cannot leave a stale record on the page for long, and the
+# ingest path invalidates it outright whenever it scores anything.
+_ACCURACY_CACHE_TTL_SECONDS = 30.0
 
 
 @router.get(
@@ -534,6 +543,8 @@ def _ingest_symbol(symbol: str, limit: int) -> dict[str, int | str]:
         # Same post-ingest hooks as the worker: failures propagate so the
         # caller can retry; dedupe makes retries safe.
         result.update(run_post_ingest(session, symbol))
+        if result.get("predictions_evaluated"):
+            invalidate_accuracy_cache()
         return result
     finally:
         session.close()

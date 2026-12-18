@@ -1,0 +1,52 @@
+# Free cadence for the StockSense track record: GitHub Actions on a public repo costs $0.
+# Trigger: cron 17:15 UTC daily (same time the server slate is configured for) or manual dispatch.
+# What it does, per symbol: ingest bars (which also scores that symbol's pending forecasts),
+# then store one new forecast for the newest completed session - unless one already exists for it.
+name: daily-forecast-loop
+on:
+  # Schedule deliberately disabled: the loop is committed, not running. Enable by uncommenting
+  # these two lines after main carries the cache fix and the direction-demoted page.
+  # schedule:
+  #   - cron: "15 17 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: daily-forecast-loop
+  cancel-in-progress: false
+jobs:
+  loop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Ingest, score, then forecast each symbol once
+        env:
+          API: https://stocksense-ai-zvo7.onrender.com/api/v1
+          DEMO_EMAIL: reviewer@stocksense.app
+          DEMO_PASSWORD: Demo1234!
+          SYMBOLS: >-
+            RELIANCE TCS INFY SBIN ITC LT SUNPHARMA KOTAKBANK AXISBANK ICICIBANK
+            HDFCBANK SBILIFE SHRIRAMFIN BAJFINANCE BAJAJ-AUTO MARUTI M&M TATASTEEL
+            JSWSTEEL HINDALCO ULTRACEMCO GRASIM TITAN NESTLEIND POWERGRID NTPC ONGC
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl -sS -X POST "$API/auth/login" -H 'content-type: application/json' \
+            -d "{\"email\":\"$DEMO_EMAIL\",\"password\":\"$DEMO_PASSWORD\"}" | jq -r .access_token)
+          [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || { echo "login failed"; exit 1; }
+          # Dedupe on (symbol, basis date), not the date alone: a date-only check would skip every
+          # symbol on a session that any one symbol already covers.
+          EXISTING=$(curl -sS "$API/predictions?limit=100" -H "authorization: Bearer $TOKEN" | jq -r '.[] | "\(.symbol) \(.prediction_date)"' | sort -u)
+          for S in $SYMBOLS; do
+            ING=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$API/stocks/$S/ingest?limit=200" -H "authorization: Bearer $TOKEN")
+            echo "$S ingest $ING"
+            HIST=$(curl -sS "$API/stocks/$S/history?limit=100" -H "authorization: Bearer $TOKEN")
+            BASIS=$(echo "$HIST" | jq -r '.[-1].date // empty')
+            if [ -z "$BASIS" ]; then echo "$S no bars, skipped"; continue; fi
+            if echo "$EXISTING" | grep -qx "$S $BASIS"; then echo "$S already has a forecast for $BASIS, skipped"; continue; fi
+            BODY=$(echo "$HIST" | jq -c --arg s "$S" '{symbol:$s, history:.}')
+            CODE=$(curl -sS -o /tmp/pred.json -w '%{http_code}' -X POST "$API/predict" \
+              -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d "$BODY")
+            echo "$S predict $CODE basis $BASIS"
+            sleep 1
+          done
+          curl -sS "$API/public/accuracy" | jq -c '.overall'

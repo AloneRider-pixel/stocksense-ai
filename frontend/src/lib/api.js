@@ -24,8 +24,11 @@ export async function api(path, options = {}) {
   try {
     response = await fetch(API_BASE + path, {
       ...options, headers,
-      // Bound each attempt even when a cold start takes several minutes.
-      signal: options.signal || AbortSignal.timeout(path === "/auth/login" || path === "/auth/register" ? 75000 : 20000),
+      // Bound each attempt even when a cold start takes several minutes. Callers that run on the
+      // first paint pass a longer timeoutMs: a cold instance can take over a minute to bootstrap.
+      signal: options.signal || AbortSignal.timeout(
+        options.timeoutMs || (path === "/auth/login" || path === "/auth/register" ? 75000 : 20000)
+      ),
     });
   } catch (err) {
     if (err.name === "AbortError") throw err;
@@ -35,7 +38,11 @@ export async function api(path, options = {}) {
     if (path === "/auth/login") {
       throw new Error("We could not finish signing you in. The server may still be starting, which can take several minutes. Wait a moment and try Sign in again; no automatic retry was sent.");
     }
-    if (err.name === "TimeoutError") throw new Error("The server took too long to respond. Please retry.");
+    if (err.name === "TimeoutError") {
+      const timeout = new Error("The server took too long to respond. Please retry.");
+      timeout.code = "TIMEOUT";
+      throw timeout;
+    }
     throw err;
   }
   if (!response.ok) {

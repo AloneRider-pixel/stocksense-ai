@@ -163,6 +163,9 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           realized closes are available.
         </p>
         <div className="hero-evidence">
+          {showingSaved && (
+            <p className="warmup-note" role="status">Saved copy from {savedOn} - not live figures</p>
+          )}
           <div className="hero-evidence-figures">
             <div><strong>{scored > 0 ? scored : "—"}</strong><span>forecasts scored</span></div>
             <div><strong>{overall.mape_pct != null ? Number(overall.mape_pct).toFixed(2) + "%" : "—"}</strong><span>average miss (percentage, scale-free)</span></div>
@@ -374,4 +377,3 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
     </div>
   );
 }
-

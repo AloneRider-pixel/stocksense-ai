@@ -886,6 +886,44 @@ def test_public_accuracy_publishes_real_accounts_and_labels_the_demo_scope(
     assert client.get("/api/v1/public/accuracy?scope=everything").status_code == 422
 
 
+def test_scoring_ingest_drops_the_cached_accuracy_payload(
+    client, fresh_accuracy_cache, monkeypatch
+):
+    """A scored ingest must not leave the old public record cached.
+
+    The accuracy payload is cached for ten minutes, so without invalidation a
+    newly scored prediction stays invisible long after it was graded. The
+    converse matters too: an ingest that scores nothing must not throw the
+    cache away, or every market-data poll would re-aggregate the whole record.
+    """
+    first = client.get("/api/v1/public/accuracy")
+    assert first.status_code == 200
+    assert api_routes._accuracy_cache["payload"] is not None
+
+    class ScoringIngestion:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def ingest(self, symbol, limit=500):
+            return {"predictions_evaluated": 1, "inserted": 2}
+
+    monkeypatch.setattr(api_routes, "MarketDataIngestionService", ScoringIngestion)
+    monkeypatch.setattr(api_routes, "get_provider_for_symbol", lambda symbol: object())
+    monkeypatch.setattr(api_routes, "run_post_ingest", lambda session, symbol: {})
+
+    api_routes._ingest_symbol("DEMO", 20)
+    assert api_routes._accuracy_cache["payload"] is None
+
+    client.get("/api/v1/public/accuracy")
+    assert api_routes._accuracy_cache["payload"] is not None
+
+    class QuietIngestion(ScoringIngestion):
+        def ingest(self, symbol, limit=500):
+            return {"predictions_evaluated": 0, "inserted": 0}
+
+    monkeypatch.setattr(api_routes, "MarketDataIngestionService", QuietIngestion)
+    api_routes._ingest_symbol("DEMO", 20)
+    assert api_routes._accuracy_cache["payload"] is not None
 def test_overview_serves_stored_rows_without_calling_a_provider(
     client, fresh_overview_cache, session_factory, monkeypatch
 ):
