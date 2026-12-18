@@ -43,11 +43,28 @@ def history_payload(length=12):
     ]
 
 
-def test_health(client):
+def test_health(client, monkeypatch):
+    for name in ("COMMIT_SHA", "RENDER_GIT_COMMIT", "GIT_COMMIT"):
+        monkeypatch.delenv(name, raising=False)
     response = client.get("/api/v1/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "stocksense-ai"}
+    assert response.json() == {
+        "status": "ok",
+        "service": "stocksense-ai",
+        "commit": "unknown",
+    }
+
+
+def test_health_reports_the_build_commit(client, monkeypatch):
+    for name in ("COMMIT_SHA", "RENDER_GIT_COMMIT", "GIT_COMMIT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "84b19a2fa0e537137a185556ebe7bc0b00d771ec")
+    assert client.get("/api/v1/health").json()["commit"] == "84b19a2fa0e5"
+
+    # An explicit COMMIT_SHA outranks the platform's own variable.
+    monkeypatch.setenv("COMMIT_SHA", "2f9c07565721cb7edeb1dd4d0cbc370e988c8245")
+    assert client.get("/api/v1/health").json()["commit"] == "2f9c07565721"
 
 
 def test_stock_history_ingests_and_returns_bars(client, auth_headers, monkeypatch):
