@@ -1,0 +1,90 @@
+name: Refresh daily bars
+
+# Bars only ever refreshed when someone loaded the dashboard, and then only for a
+# handful of symbols per request, so most of the universe drifted: on 16 December
+# 28 of 54 symbols were still on the previous Friday's close while others were
+# current. A research product whose prices depend on visitor traffic is stale by
+# design, and the dashboard's as-of line said so.
+#
+# This walks the whole universe once a day after the NSE close, through the same
+# signed-in endpoints a visitor uses. It holds no credentials of its own.
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    # After the NSE close (15:30 IST) and after daily bars settle, weekdays.
+    - cron: "15 12 * * 1-5"
+  workflow_dispatch:
+
+concurrency:
+  group: refresh-daily-bars
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Wait for the app to be ready
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 12); do
+            code=$(curl -sS -m 120 -o /dev/null -w '%{http_code}' https://stocksense-ai-zvo7.onrender.com/health/ready || true)
+            echo "attempt $attempt: /health/ready $code"
+            if [ "$code" = "200" ]; then exit 0; fi
+            sleep 30
+          done
+          echo "the app never reported ready" >&2
+          exit 1
+
+      - name: Sign in to the demo account
+        id: auth
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 5); do
+            body=$(curl -sS -m 120 -X POST https://stocksense-ai-zvo7.onrender.com/api/v1/auth/demo || true)
+            token=$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
+            if [ -n "$token" ]; then
+              echo "token=$token" >> "$GITHUB_OUTPUT"
+              echo "signed in on attempt $attempt"
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "could not sign in to the demo account" >&2
+          exit 1
+
+      - name: Ingest every symbol
+        run: |
+          set -euo pipefail
+          BASE=https://stocksense-ai-zvo7.onrender.com/api/v1
+          AUTH="Authorization: Bearer ${{ steps.auth.outputs.token }}"
+          curl -sS -m 60 -H "$AUTH" "$BASE/symbols" -o /tmp/symbols.json
+          python3 -c "import json;d=json.load(open('/tmp/symbols.json'));print(chr(10).join(s['symbol'] if isinstance(s,dict) else str(s) for s in d))" > /tmp/symbol_list.txt
+          echo "symbols: $(wc -l < /tmp/symbol_list.txt)"
+          ok=0
+          failed=0
+          while read -r symbol; do
+            [ -z "$symbol" ] && continue
+            code=$(curl -sS -m 90 -o /tmp/ingest.json -w '%{http_code}' -X POST -H "$AUTH" "$BASE/stocks/$symbol/ingest?limit=120" || true)
+            if [ "$code" = "200" ]; then
+              ok=$((ok + 1))
+            else
+              failed=$((failed + 1))
+              echo "$symbol -> HTTP $code $(head -c 120 /tmp/ingest.json)"
+            fi
+            sleep 1
+          done < /tmp/symbol_list.txt
+          echo "ingested: $ok, failed: $failed"
+          if [ "$ok" = "0" ]; then
+            echo "no symbol was ingested" >&2
+            exit 1
+          fi
+
+      - name: Report the newest stored close across the universe
+        run: |
+          set -euo pipefail
+          curl -sS -m 120 https://stocksense-ai-zvo7.onrender.com/api/v1/public/market-overview -o /tmp/overview.json
+          python3 -c "import json;from collections import Counter;d=json.load(open('/tmp/overview.json'));dates=Counter(x['date'] for x in d.get('symbols',[]));print('newest stored close:', max(dates));[print('  ', dt, n) for dt, n in sorted(dates.items())]"

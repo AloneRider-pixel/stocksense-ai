@@ -135,14 +135,14 @@ try {
       const path=new URL(route.request().url()).pathname;
       if(path.endsWith('/auth/me'))return route.fulfill({json:{email:'fixture@example.invalid',full_name:'Fixture'}});
       if(path.endsWith('/public/market-overview'))return route.fulfill({status:500,json:{error:{code:'X',message:'down'}}});
-      if(path.includes('/stocks/AAPL/history'))return route.fulfill({json:[bar('AAPL',300)]});
+      if(path.includes('/stocks/GOLD/history'))return route.fulfill({json:[bar('GOLD',300)]});
       if(path.includes('/indicators'))return route.fulfill({json:{}});
       if(path.endsWith('/symbols'))return route.fulfill({json:[]});
       if(path.endsWith('/predictions'))return route.fulfill({json:[]});
       return route.fulfill({json:{}});
     });
     await page.goto(base);
-    await page.getByText('Latest close · AAPL').waitFor();
+    await page.getByText('Latest close · GOLD').waitFor();
   });
   await scenario('late response for a previously selected symbol cannot overwrite the new selection', async page => {
     let lateGold=null;

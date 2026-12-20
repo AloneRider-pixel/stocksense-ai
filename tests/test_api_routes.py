@@ -43,11 +43,28 @@ def history_payload(length=12):
     ]
 
 
-def test_health(client):
+def test_health(client, monkeypatch):
+    for name in ("COMMIT_SHA", "RENDER_GIT_COMMIT", "GIT_COMMIT"):
+        monkeypatch.delenv(name, raising=False)
     response = client.get("/api/v1/health")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "stocksense-ai"}
+    assert response.json() == {
+        "status": "ok",
+        "service": "stocksense-ai",
+        "commit": "unknown",
+    }
+
+
+def test_health_reports_the_build_commit(client, monkeypatch):
+    for name in ("COMMIT_SHA", "RENDER_GIT_COMMIT", "GIT_COMMIT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "84b19a2fa0e537137a185556ebe7bc0b00d771ec")
+    assert client.get("/api/v1/health").json()["commit"] == "84b19a2fa0e5"
+
+    # An explicit COMMIT_SHA outranks the platform's own variable.
+    monkeypatch.setenv("COMMIT_SHA", "2f9c07565721cb7edeb1dd4d0cbc370e988c8245")
+    assert client.get("/api/v1/health").json()["commit"] == "2f9c07565721"
 
 
 def test_stock_history_ingests_and_returns_bars(client, auth_headers, monkeypatch):
@@ -867,3 +884,62 @@ def test_public_accuracy_publishes_real_accounts_and_labels_the_demo_scope(
     assert "not the published track record" in everything["methodology"]
 
     assert client.get("/api/v1/public/accuracy?scope=everything").status_code == 422
+
+
+def test_scoring_ingest_drops_the_cached_accuracy_payload(
+    client, fresh_accuracy_cache, monkeypatch
+):
+    """A scored ingest must not leave the old public record cached.
+
+    The accuracy payload is cached for ten minutes, so without invalidation a
+    newly scored prediction stays invisible long after it was graded. The
+    converse matters too: an ingest that scores nothing must not throw the
+    cache away, or every market-data poll would re-aggregate the whole record.
+    """
+    first = client.get("/api/v1/public/accuracy")
+    assert first.status_code == 200
+    assert api_routes._accuracy_cache["payload"] is not None
+
+    class ScoringIngestion:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def ingest(self, symbol, limit=500):
+            return {"predictions_evaluated": 1, "inserted": 2}
+
+    monkeypatch.setattr(api_routes, "MarketDataIngestionService", ScoringIngestion)
+    monkeypatch.setattr(api_routes, "get_provider_for_symbol", lambda symbol: object())
+    monkeypatch.setattr(api_routes, "run_post_ingest", lambda session, symbol: {})
+
+    api_routes._ingest_symbol("DEMO", 20)
+    assert api_routes._accuracy_cache["payload"] is None
+
+    client.get("/api/v1/public/accuracy")
+    assert api_routes._accuracy_cache["payload"] is not None
+
+    class QuietIngestion(ScoringIngestion):
+        def ingest(self, symbol, limit=500):
+            return {"predictions_evaluated": 0, "inserted": 0}
+
+    monkeypatch.setattr(api_routes, "MarketDataIngestionService", QuietIngestion)
+    api_routes._ingest_symbol("DEMO", 20)
+    assert api_routes._accuracy_cache["payload"] is not None
+def test_overview_serves_stored_rows_without_calling_a_provider(
+    client, fresh_overview_cache, session_factory, monkeypatch
+):
+    """A page load must not wait on providers: it answers from what is stored."""
+    monkeypatch.setattr(settings, "market_data_provider", "csv")
+    monkeypatch.setattr(settings, "market_data_symbols", "RELIANCE")
+    monkeypatch.setattr(settings, "nse_symbols", "")
+    _seed_bars(session_factory, "RELIANCE", ["yfinance_nse", "yfinance_nse"])
+
+    def _no_provider_calls(_symbol):
+        raise AssertionError("the overview must answer from stored rows, not a provider call")
+
+    monkeypatch.setattr(api_routes, "get_provider_for_symbol", _no_provider_calls)
+
+    response = client.get("/api/v1/public/market-overview")
+
+    assert response.status_code == 200, response.text
+    symbols = {row["symbol"] for row in response.json()["symbols"]}
+    assert "RELIANCE" in symbols

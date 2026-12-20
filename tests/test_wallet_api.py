@@ -70,7 +70,7 @@ def test_rejected_order_is_returned_with_code(client, auth_headers, session_fact
     response = client.post(
         "/api/v1/wallet/orders",
         headers=headers,
-        json={"symbol": "TATAMOTORS", "side": "buy", "quantity": 1},
+        json={"symbol": "TMPV", "side": "buy", "quantity": 1},
     )
     assert response.status_code == 201
     body = response.json()

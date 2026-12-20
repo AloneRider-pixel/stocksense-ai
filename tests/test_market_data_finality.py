@@ -23,14 +23,22 @@ def test_nse_today_bar_is_dropped_during_session_and_kept_after_close():
     assert [b.date for b in after] == ["2026-11-25", "2026-11-26"]
 
 
-def test_rolling_instruments_hold_back_today_and_yesterday_until_22_utc():
+def test_rolling_instruments_keep_late_yesterday_and_drop_only_today():
+    """A metals/FX bar from yesterday is final; only the current UTC date is forming.
+
+    Twelve Data returns one bar per UTC calendar date, so the bar dated yesterday has
+    closed however the vendor dates it. Holding it back as well left every metals/FX
+    symbol a day behind the equities for no protection, which is what this pins down.
+    """
     bars = [bar("2026-11-24"), bar("2026-11-25"), bar("2026-11-26")]
     kw = dict(exchange="Indicative (source varies)", timezone_name="UTC")
-    # 19:00 UTC on 26 Nov: a New York futures session dated 25 Nov may still be open, so hold it back
-    assert [b.date for b in drop_incomplete_bars(bars, now=utc("2026-11-26T19:00:00"), **kw)] == ["2026-11-24"]
-    # 23:00 UTC: yesterday released, today still never final
+    # 19:00 UTC on 26 Nov: yesterday's bar closed at latest 22:00 UTC on the 25th
+    assert [b.date for b in drop_incomplete_bars(bars, now=utc("2026-11-26T19:00:00"), **kw)] == ["2026-11-24", "2026-11-25"]
+    # 23:00 UTC: same answer, today is still forming
     assert [b.date for b in drop_incomplete_bars(bars, now=utc("2026-11-26T23:00:00"), **kw)] == ["2026-11-24", "2026-11-25"]
-    # unknown venue is treated the same conservative way
+    # just after midnight UTC the previous day becomes yesterday's completed bar
+    assert [b.date for b in drop_incomplete_bars(bars, now=utc("2026-11-27T00:30:00"), **kw)] == ["2026-11-24", "2026-11-25", "2026-11-26"]
+    # an unknown venue follows the same rule
     assert [b.date for b in drop_incomplete_bars(bars, exchange="???", timezone_name="UTC", now=utc("2026-11-26T23:00:00"))] == ["2026-11-24", "2026-11-25"]
 
 

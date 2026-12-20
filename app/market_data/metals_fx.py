@@ -17,6 +17,7 @@ from dataclasses import replace
 
 from app.core.config import settings
 from app.market_data.base import MarketBar, drop_incomplete_bars
+from app.market_data.sessions import drop_non_session_bars
 from app.market_data.symbols import describe_symbol
 from app.market_data.twelve_data import TwelveDataError, TwelveDataProvider
 from app.market_data.yfinance_provider import YFinanceError, YFinanceNSEProvider
@@ -35,6 +36,16 @@ METALS_FX_SYMBOLS: dict[str, tuple[str, str]] = {
 _HOLD_BACK_BARS = 3
 
 
+def _request_size(limit: int) -> int:
+    """Rows to ask the vendor for when some will be dropped.
+
+    Unfinished bars and weekend stub bars are both discarded, and the vendor
+    returns roughly two stub bars per week, so a request for `limit` rows would
+    otherwise come back short.
+    """
+    return int((limit + _HOLD_BACK_BARS) * 7 / 5) + 2
+
+
 class MetalsFXProvider:
     name = "metals_fx"
 
@@ -48,14 +59,15 @@ class MetalsFXProvider:
             raise YFinanceError(f"Unknown metals/FX symbol: {symbol}")
         td_symbol, yf_symbol = METALS_FX_SYMBOLS[normalized]
 
+        request = _request_size(limit)
         if settings.twelve_data_api_key:
             try:
-                bars = self._twelve_data.history(td_symbol, limit=limit + _HOLD_BACK_BARS)
+                bars = self._twelve_data.history(td_symbol, limit=request)
                 return self._final_only([self._as_display_symbol(bar, normalized) for bar in bars], normalized)[-limit:]
             except (TwelveDataError, YFinanceError):
                 pass  # fall through to Yahoo (also when every Twelve Data bar is still unfinished)
 
-        bars = self._yfinance.history(yf_symbol, limit=limit + _HOLD_BACK_BARS)
+        bars = self._yfinance.history(yf_symbol, limit=request)
         return self._final_only([self._as_display_symbol(bar, normalized) for bar in bars], normalized)[-limit:]
 
     @staticmethod
@@ -63,6 +75,9 @@ class MetalsFXProvider:
         """Spot metals/FX trade around the clock: the current UTC date's bar is still forming."""
         info = describe_symbol(display_symbol)
         kept = drop_incomplete_bars(bars, exchange=info.exchange, timezone_name=info.timezone)
+        # The vendor also dates a bar on every weekend UTC day; those are stubs around the
+        # Friday close and the Sunday reopen, not sessions, so they never reach storage.
+        kept = drop_non_session_bars(kept, asset_class=info.asset_class)
         if not kept:
             raise YFinanceError(f"No completed daily bars for {display_symbol}")
         return kept

@@ -8,6 +8,8 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.db.models import MarketBarRecord, PredictionRecord, User, WatchlistItem
+from app.market_data.sessions import is_session_date
+from app.market_data.symbols import UnsupportedSymbolError, describe_symbol
 
 
 class UserRepository:
@@ -40,6 +42,24 @@ class MarketDataRepository:
             raise ValueError("upsert_many expects one symbol per batch")
 
         symbol = symbols.pop()
+
+        # Storage boundary: a weekend stub bar from a rolling market (metals, FX) is not a
+        # session, whichever code path fetched it, so it is never written.
+        try:
+            asset_class = describe_symbol(symbol).asset_class
+        except UnsupportedSymbolError:
+            asset_class = "equity"  # an unrecognised symbol is not evidence of a rolling market
+        bars = [
+            bar
+            for bar in bars
+            if is_session_date(
+                asset_class,
+                bar["date"] if isinstance(bar["date"], date) else date.fromisoformat(str(bar["date"])),
+            )
+        ]
+        if not bars:
+            return 0
+
         dates = [bar["date"] for bar in bars]
         existing = {
             row.date: row
