@@ -30,17 +30,14 @@ Built with friends, with backend and model-evaluation work by [Himanshu Bisht](h
 
 1. Open the [live demo](https://stocksense-ai-demo.onrender.com). First load can take several minutes on free-tier hosting (3 to 4 minutes measured for the API on 2026-11-27).
 2. Click **Live dashboard** - one click signs you into the shared demo account.
-3. Pick an instrument pill to inspect history. Use a supported NSE equity for **Run prediction**. Gold, silver and FX data can have zero volume, so predictions may be unavailable. Backtest is a historical simulation, not live performance.
+3. Pick an instrument pill to inspect history. Use a supported NSE equity for **Run prediction**. If it answers "still starting", the shared instance is finishing its first start after idling (about four minutes when measured on 2026-12-20); it runs once that finishes. Gold, silver and FX data can have zero volume, so predictions may be unavailable. Backtest is a historical simulation, not live performance.
 4. Check the landing-page track record: every prediction is stored and scored against the real close, next to naive baselines.
 
 ## Live demo
 
 Try the deployed app: [stocksense-ai-demo.onrender.com](https://stocksense-ai-demo.onrender.com)
 
-| | |
-|---|---|
-| Email | `demo@stocksense.app` |
-| Password | `Demo1234!` |
+Click **Live dashboard** on the landing page. One click signs you into a shared guest account; there is no email, password or signup, so this README publishes no shared credentials.
 
 ![StockSense AI dashboard](docs/screenshots/dashboard.png)
 
