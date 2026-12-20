@@ -4,17 +4,18 @@ Base URL (live demo): `https://stocksense-ai-zvo7.onrender.com/api/v1`
 
 Interactive schema (Swagger UI, always generated from the running code): <https://stocksense-ai-zvo7.onrender.com/docs>
 
-Auth: bearer JWT from `POST /auth/login`. Demo credentials: `demo@stocksense.app` / `Demo1234!`.
+Auth: bearer JWT from `POST /auth/login` for a real account, or `POST /auth/demo` for the shared guest account, which needs no credentials and is what the landing page's **Live dashboard** button calls. The guest account's email and password are set on the server and are not published.
 `/public/*` endpoints need no token. Every response includes a `request_id`; errors use `{"error": {"code", "message", "request_id"}}`.
 
 Examples below are real responses from the live demo (22 Oct 2026), trimmed where marked with `...`.
 
-## 1. Log in - `POST /auth/login`
+## 1. Get a token - `POST /auth/demo`
+
+The shared guest account needs no credentials; this is the call the landing page's **Live dashboard** button makes. `POST /auth/login` takes an email and password for a real account instead.
 
 ```bash
-curl -X POST https://stocksense-ai-zvo7.onrender.com/api/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"demo@stocksense.app","password":"Demo1234!"}'
+curl -X POST https://stocksense-ai-zvo7.onrender.com/api/v1/auth/demo \
+  -H 'Content-Type: application/json' -d '{}'
 ```
 
 ```json

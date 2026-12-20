@@ -144,7 +144,8 @@ A public demo can run without PostgreSQL, Redis, or a market-data key:
 - `CORS_ORIGINS=<frontend origin>`, `JWT_SECRET=<random 32+ chars>`
 
 On startup the app seeds the DEMO symbol from the sample CSV, creates the
-demo account `demo@stocksense.app` / `Demo1234!`, and trains the sample model
-if no artifact exists. The frontend shows a sample-data banner when built
-with `VITE_DEMO=true`. Demo predictions are illustrative, not investment
-advice.
+shared guest account that `POST /auth/demo` signs in with no credentials (its
+email and password come from `DEMO_USER_EMAIL` and `DEMO_USER_PASSWORD`, and
+are not published), and trains the sample model if no artifact exists. The
+frontend shows a sample-data banner when built with `VITE_DEMO=true`. Demo
+predictions are illustrative, not investment advice.
