@@ -1,24 +1,41 @@
 # Free cadence for the StockSense track record: GitHub Actions on a public repo costs $0.
-# Trigger: cron 17:15 UTC daily (same time the server slate is configured for) or manual dispatch.
-# What it does, per symbol: ingest bars (which also scores that symbol's pending forecasts),
-# then store one new forecast for the newest completed session - unless one already exists for it.
+# Runs unattended at 17:15 UTC daily (22:45 IST, after the 15:30 close and the 16:00 settle
+# buffer) and on demand. Per symbol it ingests bars (which also scores that symbol's pending
+# forecasts), then stores one forecast for the newest completed session unless one already
+# exists for it. No worker service, no new hosting.
+#
+# It fails loudly rather than quietly doing nothing: a missing credential, a failed login, a
+# non-2xx ingest or predict, or a dead provider all end the run non-zero with an ::error::
+# annotation, because a scheduled job that silently stops is the same defect as a track
+# record that only grows when a visitor opens a symbol.
 name: daily-forecast-loop
+
 on:
-  # Schedule deliberately disabled: the loop is committed, not running. Enable by uncommenting
-  # these two lines after main carries the cache fix and the direction-demoted page.
-  # schedule:
-  #   - cron: "15 17 * * *"
+  schedule:
+    - cron: "15 17 * * *"
   workflow_dispatch:
+
 permissions:
   contents: read
+
 concurrency:
   group: daily-forecast-loop
   cancel-in-progress: false
+
 jobs:
   loop:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      - name: Check the credentials are configured
+        env:
+          DEMO_EMAIL: ${{ secrets.DEMO_USER_EMAIL }}
+          DEMO_PASSWORD: ${{ secrets.DEMO_USER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "${DEMO_EMAIL}" ] || { echo "::error::DEMO_USER_EMAIL is not set; the loop cannot sign in."; exit 1; }
+          [ -n "${DEMO_PASSWORD}" ] || { echo "::error::DEMO_USER_PASSWORD is not set; the loop cannot sign in."; exit 1; }
+
       - name: Ingest, score, then forecast each symbol once
         env:
           API: https://stocksense-ai-zvo7.onrender.com/api/v1
@@ -30,23 +47,40 @@ jobs:
             JSWSTEEL HINDALCO ULTRACEMCO GRASIM TITAN NESTLEIND POWERGRID NTPC ONGC
         run: |
           set -euo pipefail
-          TOKEN=$(curl -sS -X POST "$API/auth/login" -H 'content-type: application/json' \
+          FAILED=0
+          # A cold free-tier instance can take a minute to wake; every call is bounded so a
+          # hung provider fails the run instead of holding the job open.
+          TOKEN=$(curl -sS --fail-with-body --max-time 180 -X POST "$API/auth/login" \
+            -H 'content-type: application/json' \
             -d "{\"email\":\"$DEMO_EMAIL\",\"password\":\"$DEMO_PASSWORD\"}" | jq -r .access_token)
-          [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || { echo "login failed"; exit 1; }
+          [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || { echo "::error::login returned no token"; exit 1; }
           # Dedupe on (symbol, basis date), not the date alone: a date-only check would skip every
           # symbol on a session that any one symbol already covers.
-          EXISTING=$(curl -sS "$API/predictions?limit=100" -H "authorization: Bearer $TOKEN" | jq -r '.[] | "\(.symbol) \(.prediction_date)"' | sort -u)
+          EXISTING=$(curl -sS --fail-with-body --max-time 120 "$API/predictions?limit=100" \
+            -H "authorization: Bearer $TOKEN" | jq -r '.[] | "\(.symbol) \(.prediction_date)"' | sort -u)
           for S in $SYMBOLS; do
-            ING=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$API/stocks/$S/ingest?limit=200" -H "authorization: Bearer $TOKEN")
+            ING=$(curl -sS --max-time 180 -o /tmp/ingest.json -w '%{http_code}' \
+              -X POST "$API/stocks/$S/ingest?limit=200" -H "authorization: Bearer $TOKEN") || ING="curl-failed"
             echo "$S ingest $ING"
-            HIST=$(curl -sS "$API/stocks/$S/history?limit=100" -H "authorization: Bearer $TOKEN")
+            if [ "$ING" != "200" ]; then echo "::error::$S ingest returned $ING"; FAILED=$((FAILED+1)); continue; fi
+            HIST=$(curl -sS --fail-with-body --max-time 120 "$API/stocks/$S/history?limit=100" \
+              -H "authorization: Bearer $TOKEN")
             BASIS=$(echo "$HIST" | jq -r '.[-1].date // empty')
-            if [ -z "$BASIS" ]; then echo "$S no bars, skipped"; continue; fi
+            if [ -z "$BASIS" ]; then echo "$S no bars, skipped"; FAILED=$((FAILED+1)); continue; fi
             if echo "$EXISTING" | grep -qx "$S $BASIS"; then echo "$S already has a forecast for $BASIS, skipped"; continue; fi
             BODY=$(echo "$HIST" | jq -c --arg s "$S" '{symbol:$s, history:.}')
-            CODE=$(curl -sS -o /tmp/pred.json -w '%{http_code}' -X POST "$API/predict" \
-              -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d "$BODY")
+            CODE=$(curl -sS --max-time 180 -o /tmp/pred.json -w '%{http_code}' -X POST "$API/predict" \
+              -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d "$BODY") || CODE="curl-failed"
             echo "$S predict $CODE basis $BASIS"
+            if [ "$CODE" != "200" ]; then
+              echo "::error::$S predict returned $CODE: $(head -c 300 /tmp/pred.json 2>/dev/null)"
+              FAILED=$((FAILED+1))
+            fi
             sleep 1
           done
-          curl -sS "$API/public/accuracy" | jq -c '.overall'
+          curl -sS --fail-with-body --max-time 60 "$API/public/accuracy" \
+            | jq -c '{scope, scored: .overall.evaluated_predictions, attribution}'
+          if [ "$FAILED" -ne 0 ]; then
+            echo "::error::$FAILED symbol(s) failed this run; treat the run as failed, not as a quiet day."
+            exit 1
+          fi
