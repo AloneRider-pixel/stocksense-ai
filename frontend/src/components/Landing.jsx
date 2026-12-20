@@ -17,8 +17,17 @@ function readSaved() {
     local = null;
   }
   const ok = (x) => x && x.saved_at && x.overview;
-  if (ok(local) && (!ok(bundled) || local.saved_at > bundled.saved_at)) return local;
-  return ok(bundled) ? bundled : null;
+  const pick = (x) => {
+    if (!ok(x)) return null;
+    // A saved accuracy payload from before the demo account was excluded
+    // carries the demo's own numbers; never show those as the public record.
+    if (x.accuracy && x.accuracy.scope !== "real") return { ...x, accuracy: null };
+    return x;
+  };
+  const localOk = pick(local);
+  const bundledOk = pick(bundled);
+  if (localOk && (!bundledOk || localOk.saved_at > bundledOk.saved_at)) return localOk;
+  return bundledOk;
 }
 
 function writeSaved(part) {
@@ -92,7 +101,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           setLive(true);
           writeSaved({ overview: data });
           finish();
-          api("/public/accuracy").then((d) => { if (!cancelled) { setAccuracy(d); writeSaved({ accuracy: d }); } }).catch(() => {});
+          api("/public/accuracy").then((d) => { if (!cancelled) { setAccuracy(d); if (d?.scope === "real") writeSaved({ accuracy: d }); } }).catch(() => {});
           api("/public/predictions/latest").then((d) => { if (!cancelled) { setLatest(d); writeSaved({ latest: d }); } }).catch(() => {});
         })
         .catch((err) => {
@@ -124,8 +133,8 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
 
   const stats = [
     { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: scored > 0 && scored < 30 ? "too few to judge accuracy yet" : "reconciled vs real closes" },
-    { label: "Pooled model hit rate", value: overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : null, hint: "all scored symbols and versions" },
-    { label: "Pooled mean absolute error", value: overall.mae != null ? Number(overall.mae).toFixed(2) : null, hint: "may mix price units; not per-symbol accuracy" },
+    { label: "Pooled model hit rate", value: overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : null, hint: "scored forecasts from real accounts, all symbols and versions" },
+    { label: "Pooled mean absolute error", value: overall.mae != null ? Number(overall.mae).toFixed(2) : null, hint: "price units pooled across symbols; the percentage figure in the hero is the scale-free one" },
     { label: "Naive baseline hit rate", value: overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : null, hint: "always-up guess, same period" },
   ];
 
@@ -153,6 +162,27 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           predictions are not supported. Stored forecasts are scored only when matching
           realized closes are available.
         </p>
+        <div className="hero-evidence">
+          {showingSaved && (
+            <p className="warmup-note" role="status">Saved copy from {savedOn} - not live figures</p>
+          )}
+          <div className="hero-evidence-figures">
+            <div><strong>{scored > 0 ? scored : "—"}</strong><span>forecasts scored</span></div>
+            <div><strong>{overall.mape_pct != null ? Number(overall.mape_pct).toFixed(2) + "%" : "—"}</strong><span>average miss (percentage, scale-free)</span></div>
+            <div><strong>{overall.baseline_mape_pct != null ? Number(overall.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><span>last-close persistence, same set</span></div>
+            <div><strong>{overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"}</strong><span>smaller miss than persistence</span></div>
+          </div>
+          <p className="hero-evidence-secondary">
+            {scored > 0 && overall.directional_accuracy_pct != null
+              ? `Direction, shown for completeness: ${Number(overall.directional_accuracy_pct).toFixed(1)}% model vs ${overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"} always-up over the same ${scored} - ${overall.directional_accuracy_pct === overall.baseline_directional_accuracy_pct ? "a tie, so direction alone is no evidence of skill here" : overall.baseline_directional_accuracy_pct != null && overall.directional_accuracy_pct < overall.baseline_directional_accuracy_pct ? "behind the always-up baseline, so the model loses to a coin-flip rule and direction is no evidence of skill here" : "not a like-for-like skill claim on its own"}.`
+              : "Direction has no scored forecasts to compare yet."}
+          </p>
+          <p className="hero-evidence-rule">
+            {scored > 0
+              ? `Forward-only: each forecast is stored before its outcome exists, then scored against the realized close. Only ${scored} forecast${scored === 1 ? " has" : "s have"} been scored so far${scored < 30 ? " - too few to judge accuracy yet" : ""}.`
+              : "Forward-only: each forecast is stored before its outcome exists. None has been scored against a realized close yet."}
+          </p>
+        </div>
         <div className="hero-cta">
           <button className="btn-primary btn-hero" onClick={IS_DEMO ? onDemo : onRegister} disabled={demoBusy}>
             {demoBusy ? "Signing you in..." : "Live dashboard"}
@@ -162,7 +192,14 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           <p className="hero-note">One click signs you in, no signup needed.</p>
         )}
         {demoBusy && <p className="warmup-note" role="status">Connecting to the demo. A sleeping server can take several minutes to start. This does not run a forecast.</p>}
-        {demoError && <div className="error" role="alert">{demoError}</div>}
+        {demoError && (
+          <div className="error demo-error" role="alert">
+            <span>{demoError}</span>
+            <button className="btn-outline" type="button" onClick={onDemo} disabled={demoBusy}>
+              {demoBusy ? "Retrying…" : "Try again"}
+            </button>
+          </div>
+        )}
         {warming && (
           <p className="warmup-note" role="status">
             {showingSaved

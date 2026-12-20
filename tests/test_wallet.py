@@ -131,7 +131,7 @@ def test_symbol_without_stored_bar_is_rejected(session_factory):
     _bar(session, "INFY", date(2026, 10, 30), 50.0)
     service = WalletService(session)
 
-    order = service.place_order(user.id, "TATAMOTORS", "buy", 1)
+    order = service.place_order(user.id, "TMPV", "buy", 1)
 
     assert order.status == "rejected"
     assert order.reject_code == REJECT_NO_STORED_PRICE

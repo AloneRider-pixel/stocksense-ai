@@ -7,6 +7,7 @@ import pandas as pd
 
 from app.db.repository import MarketDataRepository, PredictionRepository
 from app.market_data.base import MarketDataProvider
+from app.market_data.sessions import drop_non_session_bars_for_symbol
 from app.market_data.service import MarketDataService
 
 IST = ZoneInfo("Asia/Kolkata")
@@ -27,6 +28,7 @@ class MarketDataIngestionService:
         bars = self.market_data.history(symbol, limit=limit)
         today = datetime.now(IST).date()
         bars = [bar for bar in bars if pd.Timestamp(bar.date).date() <= today]
+        bars = drop_non_session_bars_for_symbol(bars, symbol)
         inserted = self.repository.upsert_many(
             [
                 {

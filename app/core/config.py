@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     allowed_hosts: str = "*"
 
     market_data_provider: str = "twelve_data"
+    # Which market-data feed serves bars: "current" (the provider chain in use today),
+    # or a licensed feed ("kite_connect", "truedata") once its credentials exist.
+    market_data_feed: str = "current"
     benchmark_index_symbol: str = "NIFTY50"
     demo_seed_max_symbols: int = 20
     log_level: str = "INFO"
@@ -34,13 +37,26 @@ class Settings(BaseSettings):
     market_data_max_rows: int = 5000
     market_data_timeout_seconds: float = 10.0
     market_data_refresh_interval_minutes: int = 30
-    market_data_symbols: str = "GOLD,SILVER,USDINR,EURINR,GBPINR,ADANIENT,ADANIPORTS,APOLLOHOSP,ASIANPAINT,AXISBANK,BAJAJ-AUTO,BAJAJFINSV,BAJFINANCE,BEL,BHARTIARTL,CIPLA,COALINDIA,DRREDDY,EICHERMOT,ETERNAL,GRASIM,HCLTECH,HDFCBANK,HDFCLIFE,HEROMOTOCO,HINDALCO,HINDUNILVR,ICICIBANK,INDUSINDBK,INFY,ITC,JIOFIN,JSWSTEEL,KOTAKBANK,LT,M&M,MARUTI,NESTLEIND,NTPC,ONGC,POWERGRID,RELIANCE,SBILIFE,SBIN,SHRIRAMFIN,SUNPHARMA,TATACONSUM,TATAMOTORS,TATASTEEL,TCS,TECHM,TITAN,TRENT,ULTRACEMCO,WIPRO"
+    market_data_symbols: str = "GOLD,SILVER,USDINR,EURINR,GBPINR,ADANIENT,ADANIPORTS,APOLLOHOSP,ASIANPAINT,AXISBANK,BAJAJ-AUTO,BAJAJFINSV,BAJFINANCE,BEL,BHARTIARTL,CIPLA,COALINDIA,DRREDDY,EICHERMOT,ETERNAL,GRASIM,HCLTECH,HDFCBANK,HDFCLIFE,HEROMOTOCO,HINDALCO,HINDUNILVR,ICICIBANK,INDUSINDBK,INFY,ITC,JIOFIN,JSWSTEEL,KOTAKBANK,LT,M&M,MARUTI,NESTLEIND,NTPC,ONGC,POWERGRID,RELIANCE,SBILIFE,SBIN,SHRIRAMFIN,SUNPHARMA,TATACONSUM,TATASTEEL,TMPV,TCS,TECHM,TITAN,TRENT,ULTRACEMCO,WIPRO"
     nse_symbols: str = ""
     market_data_refresh_hour: int = 22
     scanner_enabled: bool = False  # all /scanner endpoints; off until data-provider terms are verified
     scanner_refresh_enabled: bool = False  # in-app Nifty 500 download; off unless explicitly enabled
     scanner_refresh_cooldown_minutes: int = 360
     market_data_refresh_minute: int = 30
+
+    # Bounded daily forecast slate (worker cron, off the request path). Off by
+    # default: nothing is scheduled until an operator enables it. The slate
+    # stores forward forecasts for a capped symbol list against no user.
+    forecast_slate_enabled: bool = False
+    forecast_slate_symbols: str = ""  # empty means use market_data_symbols
+    forecast_slate_max_symbols: int = 25
+    forecast_slate_min_history: int = 30
+    # arq evaluates cron expressions in UTC, so these are UTC hours, not IST.
+    # 17:15 UTC is 22:45 IST: after the 15:30 IST close and the 16:00 IST
+    # settle buffer, and still on the same calendar day in IST.
+    forecast_slate_hour_utc: int = 17
+    forecast_slate_minute_utc: int = 15
 
     @field_validator("database_url")
     @classmethod
@@ -209,3 +225,4 @@ def validate_production_settings(config: Settings) -> None:
 # Instantiate only after validate_production_settings is defined, because the
 # Settings model validator calls it while loading this module.
 settings = Settings()
+

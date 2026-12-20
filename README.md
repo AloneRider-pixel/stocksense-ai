@@ -14,29 +14,34 @@ Built with friends, with backend and model-evaluation work by [Himanshu Bisht](h
 
 **Research and engineering project. Not investment advice. Not a SEBI-registered research analyst or investment adviser. Past model performance does not indicate future results. Do not trade on this.**
 
+## Results at a glance
+
+- **Sample benchmark** (`data/sample_prices.csv`, 180 rows, 5 walk-forward folds, 140 scored rows; measured 2026-12-20 on Python 3.10.12, pandas 2.3.3, scikit-learn 1.7.2): MAE **0.1654**, RMSE **0.2074**, directional accuracy **85.0%**, against a last-close baseline MAE of **0.2995**, which is 44.8% lower error than the baseline. Re-verify with `python scripts/verify_sample_evidence.py`; the metrics and prediction artifacts it checks are generated locally and gitignored, so a fresh clone has to generate them before the check can run. Method and caveats are under [Verified results](#verified-results).
+- **Tests:** 401 test functions across 56 test files, counted at HEAD `50d13fc` on 2026-12-20. CI runs the suite against PostgreSQL on every push and enforces at least 85% coverage (see the CI and coverage badges).
+- **Live track record:** every stored forecast is scored against the real close as it arrives, next to the same two baselines. A fresh deployment starts empty and fills in. That is the honest state, not a bug.
+
 **Stack:** FastAPI · PostgreSQL · Redis · scikit-learn · React/Vite · Docker · GitHub Actions
 
-**API:** [endpoint guide with real examples](docs/api.md) · [live API docs (Swagger)](https://stocksense-ai-zvo7.onrender.com/docs) (free tier, first request can take about a minute)
+**API:** [endpoint guide with real examples](docs/api.md) · [live API docs (Swagger)](https://stocksense-ai-zvo7.onrender.com/docs) (free tier; the API took 3 to 4 minutes to wake from sleep when measured on 2026-11-27)
 
 **Container:** the API ships as a Docker image built from the repo `Dockerfile` (migrations run before the server starts). A CI job builds the image and smoke-tests the running container against Postgres on every push; production runs the same image on Render.
 
 ## Try it in 2 minutes
 
-1. Open the [live demo](https://stocksense-ai-demo.onrender.com). First load can take up to a minute on free-tier hosting.
+1. Open the [live demo](https://stocksense-ai-demo.onrender.com). First load can take several minutes on free-tier hosting (3 to 4 minutes measured for the API on 2026-11-27).
 2. Click **Live dashboard** - one click signs you into the shared demo account.
-3. Pick an instrument pill to inspect history. Use a supported NSE equity for **Run prediction**. Gold, silver and FX data can have zero volume, so predictions may be unavailable. Backtest is a historical simulation, not live performance.
+3. Pick an instrument pill to inspect history. Use a supported NSE equity for **Run prediction**. If it answers "still starting", the shared instance is finishing its first start after idling (about four minutes when measured on 2026-12-20); it runs once that finishes. Gold, silver and FX data can have zero volume, so predictions may be unavailable. Backtest is a historical simulation, not live performance.
 4. Check the landing-page track record: every prediction is stored and scored against the real close, next to naive baselines.
 
 ## Live demo
 
 Try the deployed app: [stocksense-ai-demo.onrender.com](https://stocksense-ai-demo.onrender.com)
 
-| | |
-|---|---|
-| Email | `demo@stocksense.app` |
-| Password | `Demo1234!` |
+Click **Live dashboard** on the landing page. One click signs you into a shared guest account; there is no email, password or signup, so this README publishes no shared credentials.
 
 ![StockSense AI dashboard](docs/screenshots/dashboard.png)
+
+![StockSense AI prediction for RELIANCE, generated 20 December 2026](docs/screenshots/dashboard-prediction.png)
 
 The demo serves real daily market data (Yahoo Finance for NSE equities, the NIFTY 50 index, metals, and FX; Twelve Data for optional US symbols; bars may be delayed). Metals are USD spot indications, not MCX futures. FX rates are indicative interbank levels, not executable prices. The live track record builds as stored forecasts are reconciled against real closes.
 
@@ -45,8 +50,9 @@ The demo serves real daily market data (Yahoo Finance for NSE equities, the NIFT
 - **Prediction scope:** zero-volume Gold, silver and FX inputs are unsupported. Historical model versions remain visible; pooled all-symbol statistics are not evidence of per-symbol accuracy.
 - **Paper trading is a simulation:** fills use stored daily closes, not live quotes; there is no slippage, liquidity, or intraday execution model. It is practice software, not a trading system.
 - **Alerts are not real-time:** they evaluate only when new daily bars are ingested and only on close-to-close crossings. They can fire late or not at all if ingestion stalls, and they are not investment advice.
+- **Metals and FX sessions are weekdays only:** the vendor dates a bar on every UTC calendar day, including weekend stubs around the Friday close and the Sunday reopen. Those stubs are dropped at ingest, so gold's latest session is a weekday close. Weekend bars stored before that guard existed were removed (migration `0011_no_weekend_stub_bars`); no forecast, evaluation or account row was touched.
 
-- **Free-tier hosting:** the demo sleeps when idle; first load can take up to a minute while the instance wakes.
+- **Free-tier hosting:** the demo sleeps when idle; first load can take several minutes while the instance wakes (3 to 4 minutes measured for the API on 2026-11-27).
 - **Demo, not production:** the deployed instance handles demo traffic only; nothing here is load-tested for production use.
 - **Backtest assumptions disclosed:** walk-forward out-of-sample, long/flat, no transaction costs, no shorting, no leverage. Past performance does not guarantee future results.
 - **Track record starts empty:** a fresh deployment has no scored predictions yet; the accuracy cards fill in as real closes arrive. That is the honest state, not a bug.
@@ -63,7 +69,7 @@ The demo serves real daily market data (Yahoo Finance for NSE equities, the NIFT
 - Public accuracy endpoint and landing-page track record comparing live tracked forecasts against last-close persistence and the NIFTY 50 index over the same windows.
 - Forecast freshness guarantees: a prediction is rejected with `STALE_FORECAST` when stored data already covers a newer bar (a forecast can only be recorded before its outcome exists), and every prediction response carries `data_as_of` and `generated_at`, shown in the UI, so forecasts are always labelled with exactly what data they used.
 - Account plan scaffolding: every account carries a `plan` label (all `free` today). There is no payment provider, checkout, or billing; nothing is for sale. The column only gives a future paid tier a place to live.
-- Demo keep-alive: a scheduled GitHub Actions workflow (`.github/workflows/keepalive.yml`) pings the public frontend and backend health endpoints every 14 minutes so Render's free tier stays warm and the demo opens fast.
+- Demo keep-alive: a scheduled GitHub Actions workflow (`.github/workflows/keepalive.yml`) pings the public frontend and backend health endpoints every 10 minutes. GitHub throttles scheduled workflows on low-activity repos (the previous every-14-minutes cron actually ran about every 11-16 hours), so each scheduled fire holds one job open for roughly six hours of pings instead of relying on the cron interval. It is best-effort, not an uptime guarantee.
 - Walk-forward backtest view: long/flat model strategy vs buy-and-hold equity curve with max drawdown, assumptions disclosed.
 - Paper-trading wallet (simulated only): virtual INR cash, market orders filled at stored daily closes, positions with weighted-average cost, realized/unrealized P&L, and rejection codes for stale or missing prices. No real money, no broker, no live quotes.
 - Price alerts (simulated): crossing rules on stored daily closes with in-app notifications; no backfill of pre-existing history, no duplicate notifications on repeated or concurrent ingestion.
@@ -121,14 +127,13 @@ A credible model-quality claim should include:
 Local recheck on 2026-12-10: base commit `c3c340b` (Python 3.12.16). These are local test results, not a claim about the deployed service. Commands are in [Verification](#verification).
 
 **Test suite**
-- 419 passed, 23 skipped (PostgreSQL-gated integration tests), 0 failed, ~30 seconds. The run excludes `tests/test_startup_timing_study.py`, which spends over 25 seconds measuring startup timing and is not part of the pass/fail count.
-- Local coverage without the PostgreSQL-gated paths: 90% of 3,707 statements (389 missed). CI provisions PostgreSQL and enforces >=85% coverage.
-- For comparison, the same command on the parent commit gave 386 passed and 86% coverage.
+- 401 test functions across 56 test files (counted at HEAD `50d13fc` on 2026-12-20); CI runs the suite against PostgreSQL, including the PostgreSQL-gated integration tests.
+- Coverage: 88% on the CI badge, generated from the CI run against PostgreSQL, which also enforces at least 85%. Locally, without the PostgreSQL-gated paths, 83.38% of 3,237 statements.
 
 **Sample benchmark** (deterministic fixture - reproducibility evidence, not live forecast accuracy or financial performance)
 - Dataset: `data/sample_prices.csv` (180 rows; 140 scored rows across 5 walk-forward folds). The verifier checks the dataset hash against the generated metrics; it does not enforce a fixed historical digest, so regenerating the dataset and metrics requires reviewing these published results again.
 - Model: `ci-sample-v1`, produced by `python -m app.services.training --data-path data/sample_prices.csv --limit 1000 --model-version ci-sample-v1`.
-- MAE 0.1654, RMSE 0.2074, directional accuracy 85.0%; last-close baseline MAE 0.2995 (44.8% improvement over the baseline).
+- MAE 0.1654, RMSE 0.2074, directional accuracy 85.0%; last-close baseline MAE 0.2995 (44.8% improvement over the baseline). Measured 2026-12-20 at `50d13fc` on Python 3.10.12, pandas 2.3.3 and scikit-learn 1.7.2; the metrics and prediction files are gitignored, so regenerate them with the training command above before relying on these figures.
 - `python scripts/verify_sample_evidence.py` re-verifies the stored evidence artifact.
 
 ## Quick start
@@ -202,6 +207,7 @@ This is a personal research and engineering project. It is not investment advice
 - [Architecture](docs/architecture.md)
 - [Model evaluation](docs/model-evaluation.md)
 - [Testing](docs/testing.md)
+- [Benchmarks and measured results](docs/benchmarks.md)
 - [Security](docs/security.md)
 - [Operations](docs/operations.md)
 - [Deployment](docs/deployment.md)

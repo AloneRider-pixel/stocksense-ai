@@ -6,6 +6,7 @@ import PriceChart from "./PriceChart";
 import EquityChart from "./EquityChart";
 import PredActualChart from "./PredActualChart";
 import Scanner from "./Scanner";
+import Portfolio from "./Portfolio";
 import Wallet from "./Wallet";
 import Alerts from "./Alerts";
 import NotificationBell from "./NotificationBell";
@@ -32,6 +33,7 @@ const TAB_TITLES = {
   activity: "Prediction activity",
   evaluation: "Model evaluation",
   backtest: "Backtest",
+  portfolio: "Portfolio risk",
   wallet: "Paper wallet",
   alerts: "Alerts",
 };
@@ -56,9 +58,15 @@ export default function Dashboard({ user, onSignOut }) {
   // Wait for the server's available symbols before the first history/indicator fetch,
   // so the placeholder default is never requested when it has no stored data.
   const [symbolsReady, setSymbolsReady] = useState(false);
+  const [warmupNotice, setWarmupNotice] = useState("");
   const [prediction, setPrediction] = useState(null);
   const [history, setHistory] = useState([]);
+  const [historyError, setHistoryError] = useState(false);
+  const [historyLoaded, setHistoryLoaded] = useState(false);
   const [evaluation, setEvaluation] = useState(null);
+  // The public record, used when this account has no scored forecasts of its own,
+  // so the dashboard and the landing hero cannot tell two different stories.
+  const [publicRecord, setPublicRecord] = useState(null);
   const [offlineMetrics, setOfflineMetrics] = useState(null);
   const [symbolMeta, setSymbolMeta] = useState({});
   const [exchange, setExchange] = useState("ALL");
@@ -72,6 +80,7 @@ export default function Dashboard({ user, onSignOut }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [dataSource, setDataSource] = useState("");
+  const [freshness, setFreshness] = useState(null);
   const [sourceFlags, setSourceFlags] = useState({ sample: false, mixed: false, unknown: false });
   const [symbolQuery, setSymbolQuery] = useState("");
   const [publicAccuracy, setPublicAccuracy] = useState(null);
@@ -81,13 +90,28 @@ export default function Dashboard({ user, onSignOut }) {
   const [backtestError, setBacktestError] = useState("");
 
   useEffect(() => {
-    api("/public/market-overview")
+    let cancelled = false;
+    // A cold instance answers 503 "still starting" and can take over a minute to bootstrap, so the
+    // first paint gets a long bound, says what is happening, and retries once instead of silently
+    // keeping placeholder symbols as if the server had answered.
+    const loadOverview = (attempt = 0) => api("/public/market-overview", { timeoutMs: 90000 })
       .then((ov) => {
+        if (cancelled) return;
         if (ov?.symbols?.length) {
           const list = ov.symbols.map((s) => s.symbol);
           setSymbols(list);
           setSymbol((cur) => (list.includes(cur) ? cur : list[0]));
           setDataSource(ov.data_source || "");
+          // The as-of date belongs on the first screen: a feed that stops updating has to be
+          // obvious to a visitor, not something they find by opening a tab called Data health.
+          const dates = ov.symbols.map((s) => s.date).filter(Boolean).sort();
+          const newest = dates[dates.length - 1] || null;
+          setFreshness({
+            newest,
+            behind: ov.symbols.filter((s) => s.date && newest && s.date < newest).length,
+            total: ov.symbols.length,
+            refreshed: ov.refreshed_at || null,
+          });
           setSourceFlags({ sample: !!ov.is_sample_data, mixed: !!ov.has_sample_data && !ov.is_sample_data, unknown: !!ov.has_unrecognized_source });
           setSymbolMeta((prev) => {
             const next = { ...prev };
@@ -95,9 +119,20 @@ export default function Dashboard({ user, onSignOut }) {
             return next;
           });
         }
+        setWarmupNotice("");
+        setSymbolsReady(true);
       })
-      .catch(() => {})
-      .finally(() => setSymbolsReady(true));
+      .catch(() => {
+        if (cancelled) return null;
+        setSymbolsReady(true);
+        if (attempt < 1) {
+          setWarmupNotice("The research server is starting up. A sleeping instance can take up to a minute; symbols and prices appear on their own when it is ready. This does not run a forecast.");
+          return new Promise((resolve) => setTimeout(resolve, 8000)).then(() => loadOverview(attempt + 1));
+        }
+        setWarmupNotice("The research server is still starting. Placeholder symbols are shown below; reload in a minute if prices do not appear.");
+        return null;
+      });
+    loadOverview();
     api("/symbols")
       .then((list) => {
         if (Array.isArray(list)) {
@@ -120,7 +155,7 @@ export default function Dashboard({ user, onSignOut }) {
     setError("");
     setMarketError("");
     setMarketLoading(true);
-    api("/stocks/" + symbol + "/history?limit=150")
+    api("/stocks/" + symbol + "/history?limit=150", { timeoutMs: 90000 })
       .then((rows) => {
         if (!current) return;
         if (!Array.isArray(rows) || rows.some((row) => row.symbol !== symbol)) {
@@ -143,8 +178,20 @@ export default function Dashboard({ user, onSignOut }) {
 
   useEffect(() => {
     api("/watchlist").then((w) => setWatchlist(w.symbols || [])).catch(() => {});
-    api("/predictions?limit=100").then(setHistory).catch(() => setHistory([]));
+    // A cold instance can exceed the per-attempt timeout; retry once, and never report 0 stored
+    // records as if it were a fact when the list simply could not be loaded.
+    const loadHistory = (attempt = 0) => api("/predictions?limit=100", { timeoutMs: 60000 })
+      .then((rows) => { setHistory(Array.isArray(rows) ? rows : []); setHistoryError(false); setHistoryLoaded(true); })
+      .catch(() => {
+        if (attempt < 1) return new Promise((r) => setTimeout(r, 4000)).then(() => loadHistory(attempt + 1));
+        setHistory([]);
+        setHistoryError(true);
+        setHistoryLoaded(true);
+        return null;
+      });
+    loadHistory();
     api("/predictions/evaluation").then(setEvaluation).catch(() => setEvaluation(null));
+    api("/public/accuracy").then((d) => setPublicRecord(d?.overall || null)).catch(() => {});
     api("/metrics").then((m) => {
       if (m && m.status !== "not_available") setOfflineMetrics(m);
     }).catch(() => {});
@@ -257,6 +304,21 @@ export default function Dashboard({ user, onSignOut }) {
     ? exchangeSymbols.filter((s) => s.toLowerCase().includes(q) || (symbolMeta[s]?.name || "").toLowerCase().includes(q))
     : exchangeSymbols;
   const hasNse = symbols.some((s) => exchangeOf(s) === "NSE");
+  const ownScored = evaluation?.evaluated_predictions ?? 0;
+  // The overview shows the same public scored record as the landing page, so the two views cannot
+  // disagree. An account's own scored subset is still reported beside it and stays in Model evaluation.
+  const trackRecord = publicRecord || evaluation || null;
+  const trackRecordSource = publicRecord ? "public record, real accounts only (demo forecasts excluded)" : "this account";
+  // A count on its own reads as a product with one data point. The window it covers is the
+  // part that makes the number checkable.
+  const scoredWindow = trackRecord?.first_prediction_date
+    ? trackRecord.first_prediction_date === trackRecord.last_prediction_date
+      ? `, ${trackRecord.first_prediction_date}`
+      : `, ${trackRecord.first_prediction_date} to ${trackRecord.last_prediction_date}`
+    : "";
+  const trackRecordScope = publicRecord && ownScored > 0
+    ? `${trackRecord?.evaluated_predictions ?? 0} scored forecasts${scoredWindow}; ${trackRecordSource} · this account: ${ownScored}`
+    : `${trackRecord?.evaluated_predictions ?? 0} scored forecasts${scoredWindow}; ${trackRecordSource}`;
 
   return (
     <div className="app-shell">
@@ -271,6 +333,7 @@ export default function Dashboard({ user, onSignOut }) {
           <button type="button" aria-current={tab === "evaluation" ? "page" : undefined} className={tab === "evaluation" ? "active" : ""} onClick={() => setTab("evaluation")}>Model evaluation</button>
           <button type="button" aria-current={tab === "backtest" ? "page" : undefined} className={tab === "backtest" ? "active" : ""} onClick={() => setTab("backtest")}>Backtest</button>
           <button type="button" aria-current={tab === "wallet" ? "page" : undefined} className={tab === "wallet" ? "active" : ""} onClick={() => setTab("wallet")}>Paper wallet</button>
+          <button type="button" aria-current={tab === "portfolio" ? "page" : undefined} className={tab === "portfolio" ? "active" : ""} onClick={() => setTab("portfolio")}>Portfolio risk</button>
           <button type="button" aria-current={tab === "alerts" ? "page" : undefined} className={tab === "alerts" ? "active" : ""} onClick={() => setTab("alerts")}>Alerts</button>
           <button type="button" aria-current={tab === "datahealth" ? "page" : undefined} className={tab === "datahealth" ? "active" : ""} onClick={() => setTab("datahealth")}>Data health</button>
         </nav>
@@ -284,6 +347,18 @@ export default function Dashboard({ user, onSignOut }) {
             <p className="eyebrow">{(TAB_TITLES[tab] || "Overview").toUpperCase()}</p>
             <h1>{tab === "datahealth" ? "Data evidence" : `Good evening, ${firstName}`}</h1>
             <p className="muted">{tab === "datahealth" ? "Stored coverage, missing checks and source-use limits." : (dataSource ? "Market data: " + dataSource + ". " : "") + "Model signals and a scored prediction record."}</p>
+            {freshness && freshness.newest && (
+              <p className="source-line" data-testid="source-as-of">
+                Newest stored close <strong>{freshness.newest}</strong> across {freshness.total} symbols
+                {freshness.behind > 0
+                  ? ` · ${freshness.behind} behind that date`
+                  : " · every symbol on the same date"}
+                {freshness.refreshed
+                  ? ` · checked ${new Date(freshness.refreshed).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`
+                  : ""}
+                . May be delayed.
+              </p>
+            )}
             {(sourceFlags.sample || sourceFlags.mixed || sourceFlags.unknown) && (
               <div className="error" role="status" data-testid="source-warning">
                 {sourceFlags.sample && <p>All stored data is sample data, not live market data.</p>}
@@ -300,13 +375,25 @@ export default function Dashboard({ user, onSignOut }) {
 
         {tab === "overview" && (
           <>
-            <section className="metric-grid">
-              <article><span>Latest close · {symbol}</span><strong>{market ? fmtPrice(currency, market.close) : "—"}</strong><small>{market ? market.date : marketLoading ? "Loading market data" : "Market data unavailable"}</small></article>
-              <article><span>Last session change</span><strong className={(dayChange ?? 0) >= 0 ? "positive" : "negative"}>{fmtPct(dayChange)}</strong><small>{prev ? "vs " + prev.date : ""}</small></article>
-              <article><span>Model</span><strong>{prediction?.model || "Random Forest"}</strong><small>Next-period regression</small></article>
-              <article><span>Stored records shown</span><strong>{history.length}</strong><small>Latest up to 100; pending included</small></article>
-              <article><span>Directional accuracy</span><strong>{evaluation?.directional_accuracy_pct != null ? evaluation.directional_accuracy_pct.toFixed(1) + "%" : "—"}</strong><small>{evaluation?.evaluated_predictions ?? 0} scored records; pooled versions</small></article>
-              <article><span>Online MAPE</span><strong>{evaluation?.mape_pct != null ? Number(evaluation.mape_pct).toFixed(2) + "%" : "—"}</strong><small>Percentage error; pooled scored versions</small></article>
+            {warmupNotice && <p className="warmup-note" role="status" data-testid="warmup-notice">{warmupNotice}</p>}
+            <section className="metric-board">
+              <div className="metric-group metric-group-primary">
+                <p className="eyebrow">TRACK RECORD</p>
+                <div className="metric-row">
+                  <article className="metric-lead"><span>Average miss</span><strong>{trackRecord?.mape_pct != null ? Number(trackRecord.mape_pct).toFixed(2) + "%" : "—"}</strong><small>{trackRecordScope}</small></article>
+                  <article><span>Last-close persistence, same set</span><strong>{trackRecord?.baseline_mape_pct != null ? Number(trackRecord.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><small>{trackRecord?.improvement_vs_persistence_pct != null ? Number(trackRecord.improvement_vs_persistence_pct).toFixed(1) + "% smaller miss than persistence" : "Percentage error, same scored set"}</small></article>
+                  <article><span>Direction, for completeness</span><strong>{trackRecord?.directional_accuracy_pct != null ? trackRecord.directional_accuracy_pct.toFixed(1) + "%" : "—"}</strong><small>{trackRecord?.baseline_directional_accuracy_pct != null ? (trackRecord.directional_accuracy_pct < trackRecord.baseline_directional_accuracy_pct ? "below the " + Number(trackRecord.baseline_directional_accuracy_pct).toFixed(1) + "% always-up baseline; no skill shown" : "always-up baseline " + Number(trackRecord.baseline_directional_accuracy_pct).toFixed(1) + "%; no like-for-like skill claim") : "Always-up baseline unavailable"}</small></article>
+                  <article><span>Stored records shown</span><strong>{!historyLoaded ? "…" : historyError ? "—" : history.length}</strong><small>{!historyLoaded ? "Loading stored records" : historyError ? "Could not load; reload to retry" : "Latest up to 100; pending included"}</small></article>
+                </div>
+              </div>
+              <div className="metric-group">
+                <p className="eyebrow">MARKET AND MODEL</p>
+                <div className="metric-row">
+                  <article><span>Latest close · {symbol}</span><strong>{market ? fmtPrice(currency, market.close) : "—"}</strong><small>{market ? market.date : marketLoading ? "Loading market data" : "Market data unavailable"}</small></article>
+                  <article><span>Last session change</span><strong className={(dayChange ?? 0) >= 0 ? "positive" : "negative"}>{fmtPct(dayChange)}</strong><small>{prev ? "vs " + prev.date : ""}</small></article>
+                  <article><span>Model</span><strong>{prediction?.model || "Random Forest"}</strong><small>Next-period regression</small></article>
+                </div>
+              </div>
             </section>
             {market && <p className="muted small-print" role="note" data-testid="latest-bar-caveat">{finalityNote(market.date, market.source_provider)}</p>}
 
@@ -429,6 +516,7 @@ export default function Dashboard({ user, onSignOut }) {
 
         {tab === "datahealth" && <DataHealth />}
         {tab === "scanner" && <Scanner />}
+        {tab === "portfolio" && <Portfolio />}
         {tab === "wallet" && <Wallet symbols={symbols} />}
         {tab === "alerts" && <Alerts symbols={symbols} />}
 
@@ -505,12 +593,19 @@ export default function Dashboard({ user, onSignOut }) {
 
         {tab === "evaluation" && (
           <>
+            {user?.is_demo && (
+              <p className="warmup-note" role="status" data-testid="demo-backtest-note">
+                This is the shared demo account. The figures below are its own paper record - a demo
+                backtest of forecasts it made itself - and are not the product's published accuracy.
+                The public track record counts real accounts only.
+              </p>
+            )}
             <section className="metric-grid">
               <article><span>Evaluated predictions</span><strong>{evaluation?.evaluated_predictions ?? 0}</strong><small>With realized actuals</small></article>
               {(evaluation?.pending_unevaluable ?? 0) > 0 && (
                 <article data-testid="unevaluable-note"><span>Not scoreable here</span><strong>{evaluation.pending_unevaluable}</strong><small>Pending forecasts for symbols this app does not support for scoring ({(evaluation.pending_unevaluable_symbols || []).join(", ")}). They stay pending and are not in any metric.</small></article>
               )}
-              <article><span>Directional accuracy</span><strong>{evaluation?.directional_accuracy_pct != null ? evaluation.directional_accuracy_pct.toFixed(1) + "%" : "—"}</strong><small>Online, your record</small></article>
+              <article><span>Directional accuracy</span><strong>{evaluation?.directional_accuracy_pct != null ? evaluation.directional_accuracy_pct.toFixed(1) + "%" : "—"}</strong><small>{user?.is_demo ? "Online, demo account's own paper record" : "Online, your record"}</small></article>
               <article><span>Online MAPE</span><strong>{evaluation?.mape_pct != null ? Number(evaluation.mape_pct).toFixed(2) + "%" : "—"}</strong><small>Percentage error, not price units</small></article>
               <article><span>Absolute price error</span><strong>Per symbol only</strong><small>Account-wide MAE is not compared across price units</small></article>
               <article><span>Baseline hit rate</span><strong>{evaluation?.baseline_directional_accuracy_pct != null ? evaluation.baseline_directional_accuracy_pct.toFixed(1) + "%" : "—"}</strong><small>Always-up baseline</small></article>
@@ -615,3 +710,4 @@ export default function Dashboard({ user, onSignOut }) {
     </div>
   );
 }
+

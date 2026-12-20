@@ -16,6 +16,7 @@ from pathlib import Path
 import pandas as pd
 from sklearn.ensemble import RandomForestRegressor
 
+from app.auth.passwords import hash_password, verify_password
 from app.auth.service import AuthService
 from app.core.config import settings
 from app.db.database import get_session, init_db
@@ -87,8 +88,19 @@ def _seed_demo_user(session) -> None:
             password=settings.demo_user_password,
             full_name="Guest Reviewer",
         )
+        return
     except ValueError:
         pass  # demo account already exists
+
+    # The account exists: keep its stored password in step with the configured value. Rotating the
+    # demo credential then means changing one setting and redeploying, not editing the database -
+    # and a password that has leaked into git history stops working as soon as the setting changes.
+    user = service.users.get_by_email(settings.demo_user_email.strip().lower())
+    if user is None or verify_password(settings.demo_user_password, user.password_hash):
+        return
+    user.password_hash = hash_password(settings.demo_user_password)
+    session.commit()
+    logger.info("demo user password rotated to match configuration")
 
 
 def _ensure_sample_model() -> None:

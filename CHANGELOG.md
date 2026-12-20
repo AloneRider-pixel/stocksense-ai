@@ -2,6 +2,23 @@
 
 All notable changes to StockSense AI. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Metals and FX daily bars no longer lag the equities by a day. The finality guard
+  for instruments without a single session held back the previous UTC date until
+  22:00 UTC, so every metals/FX bar was stored a day after it closed. Twelve Data
+  returns one bar per UTC calendar date and only the current one is forming, so the
+  guard now drops just that one. Verified against the vendor on 17 Dec 2026.
+
+### Known gaps
+
+- First page load after a restart is slow: the public market overview took 13.3s on
+  the first call after a deploy and well under a second warm. Fine for us, poor for a
+  visitor, and it will get worse as the universe grows. Worth a look in the next
+  product pass, after alerts.
+
 ## [1.0.0] - 2026-10-22
 
 First tagged release: an India-first model-evaluation sandbox with a live,

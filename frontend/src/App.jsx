@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, clearToken, setToken } from "./lib/api";
-import { DEMO_EMAIL, DEMO_PASSWORD, IS_DEMO } from "./config";
+import { IS_DEMO } from "./config";
 import Landing from "./components/Landing";
 import AuthScreen from "./components/AuthScreen";
 import Dashboard from "./components/Dashboard";
@@ -91,7 +91,11 @@ export default function App() {
     setDemoError("");
     setAuthError("");
     try {
-      await login(DEMO_EMAIL, DEMO_PASSWORD);
+      // The password lives on the server; the browser only receives a token.
+      const result = await api("/auth/demo", { method: "POST", body: "{}", timeoutMs: 75000 });
+      setToken(result.access_token);
+      setUser(await api("/auth/me"));
+      setView("app");
     } catch (err) {
       setDemoError("Demo sign-in failed: " + err.message);
     } finally {
@@ -131,9 +135,15 @@ export default function App() {
     return (
       <>
         {IS_DEMO && (
-          <div className="demo-banner">
-            Source labels show the provider recorded on the stored data, not an independent check, and market data may be delayed. Research and engineering project. Not investment advice. Not a SEBI-registered research analyst or investment adviser. Past model performance does not indicate future results. Do not trade on this.
-          </div>
+          <>
+            <div className="demo-banner demo-banner-full">
+              Source labels show the provider recorded on the stored data, not an independent check, and market data may be delayed. Research and engineering project. Not investment advice. Not a SEBI-registered research analyst or investment adviser. Past model performance does not indicate future results. Do not trade on this.
+            </div>
+            <details className="demo-banner demo-banner-compact">
+              <summary>Market data may be delayed · Research project, not investment advice</summary>
+              <p>Source labels show the provider recorded on the stored data, not an independent check, and market data may be delayed. Research and engineering project. Not investment advice. Not a SEBI-registered research analyst or investment adviser. Past model performance does not indicate future results. Do not trade on this.</p>
+            </details>
+          </>
         )}
         <Dashboard user={user} onSignOut={signOut} />
       </>
@@ -171,3 +181,4 @@ export default function App() {
     />
   );
                                   }
+

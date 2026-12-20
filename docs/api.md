@@ -4,17 +4,18 @@ Base URL (live demo): `https://stocksense-ai-zvo7.onrender.com/api/v1`
 
 Interactive schema (Swagger UI, always generated from the running code): <https://stocksense-ai-zvo7.onrender.com/docs>
 
-Auth: bearer JWT from `POST /auth/login`. Demo credentials: `demo@stocksense.app` / `Demo1234!`.
+Auth: bearer JWT from `POST /auth/login` for a real account, or `POST /auth/demo` for the shared guest account, which needs no credentials and is what the landing page's **Live dashboard** button calls. The guest account's email and password are set on the server and are not published.
 `/public/*` endpoints need no token. Every response includes a `request_id`; errors use `{"error": {"code", "message", "request_id"}}`.
 
 Examples below are real responses from the live demo (22 Oct 2026), trimmed where marked with `...`.
 
-## 1. Log in - `POST /auth/login`
+## 1. Get a token - `POST /auth/demo`
+
+The shared guest account needs no credentials; this is the call the landing page's **Live dashboard** button makes. `POST /auth/login` takes an email and password for a real account instead.
 
 ```bash
-curl -X POST https://stocksense-ai-zvo7.onrender.com/api/v1/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"demo@stocksense.app","password":"Demo1234!"}'
+curl -X POST https://stocksense-ai-zvo7.onrender.com/api/v1/auth/demo \
+  -H 'Content-Type: application/json' -d '{}'
 ```
 
 ```json
@@ -68,6 +69,8 @@ curl https://stocksense-ai-zvo7.onrender.com/api/v1/public/accuracy
 ```
 
 A fresh deployment honestly returns `insufficient_data` until real closes arrive to score against. The model must beat last-close persistence to claim value.
+
+The published figures count real accounts only. `?scope=real` (the default) excludes forecasts made by the shared demo account; `?scope=demo` returns that account's own paper record, labelled as a demo backtest; `?scope=all` pools every scored forecast and is not the published record. Each payload carries `scope` and an `attribution` block with the scored total, the demo account's share, unattributed rows and the real-account count.
 
 ## 5. Walk-forward backtest - `GET /backtest/{symbol}`
 

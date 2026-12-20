@@ -1,0 +1,64 @@
+name: Backfill the benchmark series
+
+# The NIFTY 50 series is what every excess-return number is measured against, and
+# nothing backfilled it: its stored history was only ever as long as whatever a
+# visitor's request happened to fetch, which was a handful of sessions. A
+# benchmark that thin makes the comparison either wrong or absent, so it is
+# refilled on a schedule instead of as a side effect of a page load.
+#
+# This uses the public demo sign-in and the same history endpoint the app serves,
+# so it needs no credentials of its own and cannot do anything a visitor could not.
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    # After the NSE close and after the daily bars are final, on weekdays.
+    - cron: "40 13 * * 1-5"
+  workflow_dispatch:
+
+concurrency:
+  group: backfill-benchmark
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Sign in to the demo account
+        id: auth
+        run: |
+          set -euo pipefail
+          # A cold instance answers 503 while it warms up, so retry before giving up.
+          for attempt in $(seq 1 6); do
+            body=$(curl -sS -m 120 -X POST https://stocksense-ai-zvo7.onrender.com/api/v1/auth/demo || true)
+            token=$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
+            if [ -n "$token" ]; then
+              echo "token=$token" >> "$GITHUB_OUTPUT"
+              echo "signed in on attempt $attempt"
+              exit 0
+            fi
+            echo "attempt $attempt: no token yet, waiting"
+            sleep 30
+          done
+          echo "could not sign in to the demo account" >&2
+          exit 1
+
+      - name: Backfill the NIFTY 50 series
+        run: |
+          set -euo pipefail
+          response=$(curl -sS -m 180 -w '\n%{http_code}' \
+            -H "Authorization: Bearer ${{ steps.auth.outputs.token }}" \
+            "https://stocksense-ai-zvo7.onrender.com/api/v1/stocks/NIFTY50/history?limit=500")
+          code=$(printf '%s' "$response" | tail -n1)
+          body=$(printf '%s' "$response" | sed '$d')
+          echo "HTTP $code"
+          if [ "$code" != "200" ]; then
+            echo "backfill failed with HTTP $code" >&2
+            printf '%s\n' "$body" >&2
+            exit 1
+          fi
+          printf '%s' "$body" > /tmp/nifty.json
+          python3 -c "import json,sys; rows=json.load(open('/tmp/nifty.json')); sys.exit('no rows returned') if not rows else print('stored sessions:', len(rows), rows[0]['date'], 'to', rows[-1]['date'])"
