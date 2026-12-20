@@ -39,8 +39,8 @@ class _FakeClient:
     def __exit__(self, *exc) -> None:
         return None
 
-    def get(self, url, params=None):
-        type(self).calls.append((url, params))
+    def get(self, url, params=None, headers=None):
+        type(self).calls.append((url, params, headers))
         item = type(self).queue.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -55,6 +55,29 @@ def fake_http(monkeypatch):
     monkeypatch.setattr(twelve_data.httpx, "Client", _FakeClient)
     monkeypatch.setattr(twelve_data.time, "sleep", lambda _s: None)
     return _FakeClient
+
+
+def test_api_key_travels_in_the_header_not_the_url(fake_http):
+    """The key must never be a query parameter: a URL reaches logs, tracebacks and error bodies."""
+    secret = "synthetic-key-0123456789abcdef"
+    fake_http.queue = [(200, _payload(2))]
+    TwelveDataProvider(api_key=secret).history("AAPL")
+    url, params, headers = fake_http.calls[0]
+    assert "apikey" not in (params or {})
+    assert secret not in url
+    assert headers == {"Authorization": f"apikey {secret}"}
+
+
+def test_failure_message_never_carries_the_key(fake_http):
+    secret = "synthetic-key-0123456789abcdef"
+    leaky = httpx.HTTPError(
+        f"Server error for url: https://api.twelvedata.com/time_series?symbol=AAPL&apikey={secret}"
+    )
+    fake_http.queue = [leaky, leaky, leaky]
+    with pytest.raises(TwelveDataError) as caught:
+        TwelveDataProvider(api_key=secret).history("AAPL")
+    assert secret not in str(caught.value)
+    assert secret not in repr(caught.value.__cause__ or "")
 
 
 def test_missing_api_key_raises(monkeypatch):
