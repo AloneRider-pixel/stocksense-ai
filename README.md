@@ -16,8 +16,8 @@ Built with friends, with backend and model-evaluation work by [Himanshu Bisht](h
 
 ## Results at a glance
 
-- **Sample benchmark** (deterministic fixture, 5 walk-forward folds, 140 scored rows): MAE **0.1654**, RMSE **0.2074**, directional accuracy **85.0%**, against a last-close baseline MAE of **0.2995**, which is 44.8% lower error than the baseline. Re-verify with `python scripts/verify_sample_evidence.py`; the metrics and prediction artifacts it checks are generated locally and gitignored, so a fresh clone has to generate them before the check can run. Method and caveats are under [Verified results](#verified-results).
-- **Tests:** 377 test functions across 53 files, counted at HEAD on 2026-12-16. CI runs the suite against PostgreSQL on every push and enforces at least 85% coverage (see the CI and coverage badges).
+- **Sample benchmark** (`data/sample_prices.csv`, 180 rows, 5 walk-forward folds, 140 scored rows; measured 2026-12-20 on Python 3.10.12, pandas 2.3.3, scikit-learn 1.7.2): MAE **0.1654**, RMSE **0.2074**, directional accuracy **85.0%**, against a last-close baseline MAE of **0.2995**, which is 44.8% lower error than the baseline. Re-verify with `python scripts/verify_sample_evidence.py`; the metrics and prediction artifacts it checks are generated locally and gitignored, so a fresh clone has to generate them before the check can run. Method and caveats are under [Verified results](#verified-results).
+- **Tests:** 401 test functions across 56 test files, counted at HEAD `50d13fc` on 2026-12-20. CI runs the suite against PostgreSQL on every push and enforces at least 85% coverage (see the CI and coverage badges).
 - **Live track record:** every stored forecast is scored against the real close as it arrives, next to the same two baselines. A fresh deployment starts empty and fills in. That is the honest state, not a bug.
 
 **Stack:** FastAPI · PostgreSQL · Redis · scikit-learn · React/Vite · Docker · GitHub Actions
@@ -128,13 +128,13 @@ A credible model-quality claim should include:
 Local recheck on 2026-11-13: base commit `a765e44` with the dependency changes from PRs #94-96 (Python 3.12.15). These are local test results, not a claim about the deployed service. Commands are in [Verification](#verification).
 
 **Test suite**
-- 377 test functions across 53 files (counted at HEAD on 2026-12-16); CI runs the suite against PostgreSQL, including the PostgreSQL-gated integration tests.
+- 401 test functions across 56 test files (counted at HEAD `50d13fc` on 2026-12-20); CI runs the suite against PostgreSQL, including the PostgreSQL-gated integration tests.
 - Coverage: 88% on the CI badge, generated from the CI run against PostgreSQL, which also enforces at least 85%. Locally, without the PostgreSQL-gated paths, 83.38% of 3,237 statements.
 
 **Sample benchmark** (deterministic fixture - reproducibility evidence, not live forecast accuracy or financial performance)
 - Dataset: `data/sample_prices.csv` (180 rows; 140 scored rows across 5 walk-forward folds). The verifier checks the dataset hash against the generated metrics; it does not enforce a fixed historical digest, so regenerating the dataset and metrics requires reviewing these published results again.
 - Model: `ci-sample-v1`, produced by `python -m app.services.training --data-path data/sample_prices.csv --limit 1000 --model-version ci-sample-v1`.
-- MAE 0.1654, RMSE 0.2074, directional accuracy 85.0%; last-close baseline MAE 0.2995 (44.8% improvement over the baseline).
+- MAE 0.1654, RMSE 0.2074, directional accuracy 85.0%; last-close baseline MAE 0.2995 (44.8% improvement over the baseline). Measured 2026-12-20 at `50d13fc` on Python 3.10.12, pandas 2.3.3 and scikit-learn 1.7.2; the metrics and prediction files are gitignored, so regenerate them with the training command above before relying on these figures.
 - `python scripts/verify_sample_evidence.py` re-verifies the stored evidence artifact.
 
 ## Quick start
