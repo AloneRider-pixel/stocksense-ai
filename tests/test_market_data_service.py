@@ -87,35 +87,37 @@ def test_history_rejects_mismatched_symbol():
         service.history("DEMO")
 
 
-def test_history_rejects_non_positive_price():
-    provider = FakeProvider([make_bar("2025-01-02", close=-5.0, open=-6.0, high=-4.0, low=-7.0)])
+@pytest.mark.parametrize(
+    "overrides, reason",
+    [
+        ({"close": -5.0, "open": -6.0, "high": -4.0, "low": -7.0}, "non-positive price"),
+        ({"high": 50.0}, "invalid high price"),
+        ({"low": 500.0, "high": 600.0}, "invalid low price"),
+        ({"volume": -1}, "negative volume"),
+        ({"close": float("nan")}, "non-finite"),
+    ],
+)
+def test_history_quarantines_one_bad_bar_and_keeps_the_rest(overrides, reason):
+    """One inconsistent upstream row must not cost the symbol its whole session."""
+    provider = FakeProvider(
+        [make_bar("2025-01-02"), make_bar("2025-01-03", **overrides), make_bar("2025-01-06")]
+    )
     service = MarketDataService(provider)
 
-    with pytest.raises(ValueError, match="non-positive price"):
-        service.history("DEMO")
+    bars, rejections = service.history_with_report("DEMO")
+
+    assert [bar.date for bar in bars] == ["2025-01-02", "2025-01-06"]
+    assert len(rejections) == 1
+    assert rejections[0]["date"] == "2025-01-03"
+    assert reason in rejections[0]["reason"]
+    assert service.last_rejections == rejections
 
 
-def test_history_rejects_invalid_high():
-    provider = FakeProvider([make_bar("2025-01-02", high=50.0)])
-    service = MarketDataService(provider)
-
-    with pytest.raises(ValueError, match="invalid high price"):
-        service.history("DEMO")
-
-
-def test_history_rejects_invalid_low():
+def test_history_raises_when_every_bar_is_unusable():
     provider = FakeProvider([make_bar("2025-01-02", low=500.0, high=600.0)])
     service = MarketDataService(provider)
 
-    with pytest.raises(ValueError, match="invalid low price"):
-        service.history("DEMO")
-
-
-def test_history_rejects_negative_volume():
-    provider = FakeProvider([make_bar("2025-01-02", volume=-1)])
-    service = MarketDataService(provider)
-
-    with pytest.raises(ValueError, match="negative volume"):
+    with pytest.raises(ValueError, match="no usable bars"):
         service.history("DEMO")
 
 
