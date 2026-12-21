@@ -25,7 +25,7 @@ class MarketDataIngestionService:
         self.prediction_repository = prediction_repository
 
     def ingest(self, symbol: str, limit: int = 500) -> dict[str, int | str]:
-        bars = self.market_data.history(symbol, limit=limit)
+        bars, rejections = self.market_data.history_with_report(symbol, limit=limit)
         today = datetime.now(IST).date()
         bars = [bar for bar in bars if pd.Timestamp(bar.date).date() <= today]
         bars = drop_non_session_bars_for_symbol(bars, symbol)
@@ -56,6 +56,7 @@ class MarketDataIngestionService:
         return {
             "symbol": symbol.upper(),
             "fetched": len(bars),
+            "skipped": len(rejections),
             "inserted": inserted,
             "predictions_evaluated": evaluated,
         }
