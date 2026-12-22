@@ -4,10 +4,15 @@
 # forecasts), then stores one forecast for the newest completed session unless one already
 # exists for it. No worker service, no new hosting.
 #
-# It fails loudly rather than quietly doing nothing: a missing credential, a failed login, a
-# non-2xx ingest or predict, or a dead provider all end the run non-zero with an ::error::
-# annotation, because a scheduled job that silently stops is the same defect as a track
-# record that only grows when a visitor opens a symbol.
+# It fails loudly rather than quietly doing nothing: a failed login, a non-2xx ingest or
+# predict that survives retries, or a dead provider all end the run non-zero with an
+# ::error:: annotation, because a scheduled job that silently stops is the same defect as a
+# track record that only grows when a visitor opens a symbol.
+#
+# The free instance is a single small container that can be restarted by the platform mid-run
+# (a restart answers 502/503 until it is healthy again). A run that treats that as a dead
+# symbol throws away the rest of the day, so every call retries the transient platform
+# answers after waiting for readiness, and only a persistent failure counts.
 name: daily-forecast-loop
 
 on:
@@ -25,7 +30,7 @@ concurrency:
 jobs:
   loop:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       # The free instance sleeps when idle, and a sleeping instance answers 503 for the first
       # few minutes while it ingests and trains. Waiting here is the difference between a run
@@ -45,6 +50,7 @@ jobs:
 
       - name: Ingest, score, then forecast each symbol once
         env:
+          BASE: https://stocksense-ai-zvo7.onrender.com
           API: https://stocksense-ai-zvo7.onrender.com/api/v1
           SYMBOLS: >-
             RELIANCE TCS INFY SBIN ITC LT SUNPHARMA KOTAKBANK AXISBANK ICICIBANK
@@ -53,37 +59,86 @@ jobs:
         run: |
           set -euo pipefail
           FAILED=0
-          # A cold free-tier instance can take a minute to wake; every call is bounded so a
-          # hung provider fails the run instead of holding the job open.
+          OUT=/tmp/body.json
+
+          # Readiness, so a call that follows a platform restart waits for the instance to
+          # serve again instead of collecting 503s. Bounded: a run must not hang forever.
+          wait_ready() {
+            for i in $(seq 1 30); do
+              local c
+              c=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/health/ready") || c=000
+              [ "$c" = "200" ] && return 0
+              sleep 10
+            done
+            return 1
+          }
+
+          login() {
+            TOKEN=$(curl -sS --fail-with-body --max-time 180 -X POST "$API/auth/demo" \
+              -H 'content-type: application/json' -d '{}' | jq -r .access_token)
+            [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ]
+          }
+
+          # request METHOD URL [JSON body] -> body in $OUT, status in $CODE.
+          # Transient platform answers (a restart, a proxy timeout, a cold edge) are retried
+          # after readiness; 401 re-signs in once, since a restart can invalidate the token.
+          request() {
+            local method=$1 url=$2 data=${3:-} attempt=1
+            while : ; do
+              if [ -n "$data" ]; then
+                CODE=$(curl -sS -o "$OUT" -w '%{http_code}' --max-time 240 -X "$method" "$url" \
+                  -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d "$data") || CODE=000
+              else
+                CODE=$(curl -sS -o "$OUT" -w '%{http_code}' --max-time 240 -X "$method" "$url" \
+                  -H "authorization: Bearer $TOKEN") || CODE=000
+              fi
+              case "$CODE" in
+                200|201) return 0 ;;
+                401)
+                  [ "$attempt" -ge 2 ] && return 1
+                  echo "  token rejected, signing in again"
+                  login || return 1
+                  attempt=$((attempt + 1)) ;;
+                000|429|500|502|503|504)
+                  [ "$attempt" -ge 4 ] && return 1
+                  echo "  $method $url -> $CODE (attempt $attempt), waiting for the API, then retrying"
+                  wait_ready || true
+                  sleep $((attempt * 10))
+                  attempt=$((attempt + 1)) ;;
+                *) return 1 ;;
+              esac
+            done
+          }
+
           # The shared guest account needs no credentials: /auth/demo is the same call the
           # landing page's one-click sign-in makes. No secret is stored or rotated for this loop.
-          TOKEN=$(curl -sS --fail-with-body --max-time 180 -X POST "$API/auth/demo" \
-            -H 'content-type: application/json' -d '{}' | jq -r .access_token)
-          [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || { echo "::error::demo sign-in returned no token"; exit 1; }
+          login || { echo "::error::demo sign-in returned no token"; exit 1; }
+          echo "signed in"
+
           # Dedupe on (symbol, basis date), not the date alone: a date-only check would skip every
           # symbol on a session that any one symbol already covers.
-          EXISTING=$(curl -sS --fail-with-body --max-time 120 "$API/predictions?limit=100" \
-            -H "authorization: Bearer $TOKEN" | jq -r '.[] | "\(.symbol) \(.prediction_date)"' | sort -u)
+          request GET "$API/predictions?limit=100" || { echo "::error::could not read existing predictions (HTTP $CODE)"; exit 1; }
+          EXISTING=$(jq -r '.[] | "\(.symbol) \(.prediction_date)"' "$OUT" | sort -u)
+
           for S in $SYMBOLS; do
-            ING=$(curl -sS --max-time 180 -o /tmp/ingest.json -w '%{http_code}' \
-              -X POST "$API/stocks/$S/ingest?limit=200" -H "authorization: Bearer $TOKEN") || ING="curl-failed"
-            echo "$S ingest $ING"
-            if [ "$ING" != "200" ]; then echo "::error::$S ingest returned $ING"; FAILED=$((FAILED+1)); continue; fi
-            HIST=$(curl -sS --fail-with-body --max-time 120 "$API/stocks/$S/history?limit=100" \
-              -H "authorization: Bearer $TOKEN")
-            BASIS=$(echo "$HIST" | jq -r '.[-1].date // empty')
-            if [ -z "$BASIS" ]; then echo "$S no bars, skipped"; FAILED=$((FAILED+1)); continue; fi
-            if echo "$EXISTING" | grep -qx "$S $BASIS"; then echo "$S already has a forecast for $BASIS, skipped"; continue; fi
-            BODY=$(echo "$HIST" | jq -c --arg s "$S" '{symbol:$s, history:.}')
-            CODE=$(curl -sS --max-time 180 -o /tmp/pred.json -w '%{http_code}' -X POST "$API/predict" \
-              -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' -d "$BODY") || CODE="curl-failed"
-            echo "$S predict $CODE basis $BASIS"
-            if [ "$CODE" != "200" ]; then
-              echo "::error::$S predict returned $CODE: $(head -c 300 /tmp/pred.json 2>/dev/null)"
-              FAILED=$((FAILED+1))
+            if ! request POST "$API/stocks/$S/ingest?limit=200"; then
+              echo "$S ingest $CODE"; echo "::error::$S ingest returned $CODE"; FAILED=$((FAILED + 1)); continue
             fi
-            sleep 1
+            echo "$S ingest $CODE"
+            if ! request GET "$API/stocks/$S/history?limit=100"; then
+              echo "::error::$S history returned $CODE"; FAILED=$((FAILED + 1)); continue
+            fi
+            BASIS=$(jq -r '.[-1].date // empty' "$OUT")
+            if [ -z "$BASIS" ]; then echo "$S no bars, skipped"; FAILED=$((FAILED + 1)); continue; fi
+            if echo "$EXISTING" | grep -qx "$S $BASIS"; then echo "$S already has a forecast for $BASIS, skipped"; continue; fi
+            BODY=$(jq -c --arg s "$S" '{symbol:$s, history:.}' "$OUT")
+            if ! request POST "$API/predict" "$BODY"; then
+              echo "::error::$S predict returned $CODE: $(head -c 300 "$OUT" 2>/dev/null)"; FAILED=$((FAILED + 1)); continue
+            fi
+            echo "$S predict $CODE basis $BASIS"
+            sleep 2
           done
+
           curl -sS --fail-with-body --max-time 60 "$API/public/accuracy" \
             | jq -c '{scope, scored: .overall.evaluated_predictions, attribution}'
           if [ "$FAILED" -ne 0 ]; then
