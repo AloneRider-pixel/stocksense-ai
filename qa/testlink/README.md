@@ -46,22 +46,33 @@ already recorded for that build is skipped, so running it twice does not duplica
 
 ## Status of each piece (read this before quoting any of it)
 
-- **The instance and the importer were run**, against TestLink 1.9.20 (MariaDB 11.4, PHP 8.3) on
-  the box this was built on: a project, a test plan, a build, suites, cases and execution results
-  were created through the API, and the result rows are in TestLink's own `executions` table.
-  That check used a small synthetic report, not the repository's suite - it proves the pipeline,
-  not the import.
-- **The repository's suite has NOT been imported yet.** The import is one command away (above),
-  but it needs a JUnit report of the full suite, and the machine this was built on could not
-  finish a `pytest --junitxml` run inside the session that wrote this. Do not describe the suite
-  as imported until that command has been run and the case count matches.
-- **The compose file has NOT been executed.** There was no docker daemon on the box that wrote it.
-  The images are the upstream ones; the first person with docker should run it once.
+- **The repository's suite IS imported.** The JUnit report of the whole suite on a clean worktree of
+  `origin/main` at `e110243ec` (522 testcases: 496 passed, 1 failed, 25 skipped, 42.93 s) was imported
+  into a project named `StockSense AI (main e110243)` under the test plan `Nightly` and the build
+  `2026-12-23-main-e110243`. TestLink holds 522 cases and 497 execution results: 496 pass, 1 fail.
+  The 25 skipped tests have **no execution row** - see "What it proves" for why that is deliberate.
+- **The failure is in the history as a failure**, with its assertion text in the notes:
+  `tests/test_review_followups.py::test_final_bars_provider_over_fetches_so_small_limits_still_return_final_bars`,
+  recorded as `f` with `assert False ... all(<generator object
+  test_final_bars_provider_over_fetches_so_small_limits_still_return_final_bars.<locals>.<genexpr>...)`.
+  A run history with nothing red in it answers the first question anyone asks about a test-management
+  claim badly; this one has the red row in it.
+- **The instance and the importer were run** against TestLink 1.9.20 (MariaDB 11.4, PHP 8.3), through
+  the XML-RPC API, on the box this was built on.
+- **The compose file has NOT been executed.** There was no docker daemon on that box. The images are
+  the upstream ones; the first person with docker should run it once and correct anything that
+  disagrees.
+- **Re-importing into an existing project is not supported.** TestLink 1.9.20 has no API to look a
+  suite up by name (`getTestSuitesForTestProject` and `getTestSuiteByName` are both absent from this
+  build), so the importer targets a fresh project; a second import into the same project stops with a
+  clear message rather than guessing an id. Results already recorded on a build are skipped, so a
+  re-run of the same project adds nothing twice.
 
 ## What it proves, and what it does not
 
 Supports: "imported the project's pytest suite into a self-hosted TestLink instance and ran it as
-tracked cases with a recorded run history."
+tracked cases with a recorded run history" - 522 cases, 497 recorded results, one of them a real
+failure carrying its assertion text.
 
 Does not support: "wrote the test cases" (they are the repository's own tests, imported, not
 authored in TestLink), "designed the QA process", "TestLink in production", or any claim about
