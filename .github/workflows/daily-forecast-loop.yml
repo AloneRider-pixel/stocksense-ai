@@ -27,20 +27,25 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Check the credentials are configured
+      # The free instance sleeps when idle, and a sleeping instance answers 503 for the first
+      # few minutes while it ingests and trains. Waiting here is the difference between a run
+      # that fails on the first symbol and a run that starts when the API can actually serve.
+      - name: Wait for the API to finish starting
         env:
-          DEMO_EMAIL: ${{ secrets.DEMO_USER_EMAIL }}
-          DEMO_PASSWORD: ${{ secrets.DEMO_USER_PASSWORD }}
+          BASE: https://stocksense-ai-zvo7.onrender.com
         run: |
           set -euo pipefail
-          [ -n "${DEMO_EMAIL}" ] || { echo "::error::DEMO_USER_EMAIL is not set; the loop cannot sign in."; exit 1; }
-          [ -n "${DEMO_PASSWORD}" ] || { echo "::error::DEMO_USER_PASSWORD is not set; the loop cannot sign in."; exit 1; }
+          for i in $(seq 1 60); do
+            CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/health/ready") || CODE=000
+            if [ "$CODE" = "200" ]; then echo "API ready after $((i * 10))s"; exit 0; fi
+            echo "waiting for readiness (HTTP $CODE)"
+            sleep 10
+          done
+          echo "::error::API did not report ready within 10 minutes"; exit 1
 
       - name: Ingest, score, then forecast each symbol once
         env:
           API: https://stocksense-ai-zvo7.onrender.com/api/v1
-          DEMO_EMAIL: ${{ secrets.DEMO_USER_EMAIL }}
-          DEMO_PASSWORD: ${{ secrets.DEMO_USER_PASSWORD }}
           SYMBOLS: >-
             RELIANCE TCS INFY SBIN ITC LT SUNPHARMA KOTAKBANK AXISBANK ICICIBANK
             HDFCBANK SBILIFE SHRIRAMFIN BAJFINANCE BAJAJ-AUTO MARUTI M&M TATASTEEL
@@ -50,10 +55,11 @@ jobs:
           FAILED=0
           # A cold free-tier instance can take a minute to wake; every call is bounded so a
           # hung provider fails the run instead of holding the job open.
-          TOKEN=$(curl -sS --fail-with-body --max-time 180 -X POST "$API/auth/login" \
-            -H 'content-type: application/json' \
-            -d "{\"email\":\"$DEMO_EMAIL\",\"password\":\"$DEMO_PASSWORD\"}" | jq -r .access_token)
-          [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || { echo "::error::login returned no token"; exit 1; }
+          # The shared guest account needs no credentials: /auth/demo is the same call the
+          # landing page's one-click sign-in makes. No secret is stored or rotated for this loop.
+          TOKEN=$(curl -sS --fail-with-body --max-time 180 -X POST "$API/auth/demo" \
+            -H 'content-type: application/json' -d '{}' | jq -r .access_token)
+          [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ] || { echo "::error::demo sign-in returned no token"; exit 1; }
           # Dedupe on (symbol, basis date), not the date alone: a date-only check would skip every
           # symbol on a session that any one symbol already covers.
           EXISTING=$(curl -sS --fail-with-body --max-time 120 "$API/predictions?limit=100" \
