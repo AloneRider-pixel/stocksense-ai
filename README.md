@@ -20,9 +20,9 @@ Built with friends, with backend and model-evaluation work by [Himanshu Bisht](h
 - **Tests:** 430 test functions across 59 test files, counted on 2026-12-20; parametrised cases bring the collected total to 517. CI runs the suite against PostgreSQL on every push and enforces at least 85% coverage (see the CI and coverage badges).
 - **Live track record:** every stored forecast is scored against the real close as it arrives, next to the same two baselines. A fresh deployment starts empty and fills in. That is the honest state, not a bug.
 
-**Stack:** FastAPI · PostgreSQL · Redis · scikit-learn · React/Vite · Docker · GitHub Actions
+**Stack:** FastAPI · PostgreSQL · Redis · scikit-learn · React/Vite · Docker · GitHub Actions · Strawberry GraphQL
 
-**API:** [endpoint guide with real examples](docs/api.md) · [live API docs (Swagger)](https://stocksense-ai-zvo7.onrender.com/docs) (free tier; the API took 3 to 4 minutes to wake from sleep when measured on 2026-11-27)
+**API:** [endpoint guide with real examples](docs/api.md) · [read-only GraphQL endpoint](docs/graphql.md) (instruments, bars and scored forecasts in one request) · [live API docs (Swagger)](https://stocksense-ai-zvo7.onrender.com/docs) (free tier; the API took 3 to 4 minutes to wake from sleep when measured on 2026-11-27)
 
 **Container:** the API ships as a Docker image built from the repo `Dockerfile` (migrations run before the server starts). A CI job builds the image and smoke-tests the running container against Postgres on every push; production runs the same image on Render.
 
