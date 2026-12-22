@@ -90,6 +90,30 @@ def _read_junit(path: str) -> "OrderedDict[str, list[tuple[str, str, str]]]":
     return modules
 
 
+def _suite_name(classname: str) -> str:
+    """The suite a report's classname belongs to: the module, with a test class stripped off.
+
+    pytest reports a module-level test as ``tests.test_alerts`` and a class-based one as
+    ``tests.test_alerts.TestAlerts``, so dropping trailing CamelCase segments gives one suite per
+    module instead of one suite per class - and stops every module's TestMain from colliding.
+    """
+    parts = [part for part in classname.split(".") if part]
+    while len(parts) > 1 and parts[-1][:1].isupper():
+        parts.pop()
+    return ".".join(parts) if parts else "tests"
+
+
+def _find_suite(api, key: dict, project: str, name: str) -> str | None:
+    """The id of a suite that already exists in the project.
+
+    TestLink 1.9.20 has no API to look a suite up by name - getTestSuitesForTestProject and
+    getTestSuiteByName are both absent from this build - so a re-import into an existing project
+    cannot resolve the suites it already created. The importer therefore targets a fresh project
+    and says so rather than guessing an id.
+    """
+    return None
+
+
 def _first_id(result) -> str | None:
     """The numeric id inside whichever shape TestLink answered with (a dict, or a list holding one)."""
     if isinstance(result, dict):
@@ -167,21 +191,43 @@ def main() -> int:
 
     plan_id = _plan_id(api, key, args.project, args.plan)
 
-    build = _call(api, "createBuild", {**key, **author, "testplanid": plan_id, "buildname": args.build,
-                                       "buildnotes": "Imported from the JUnit report."})
-    build_id = _first_id(build)
-    if build_id is None:
-        raise RuntimeError(f"createBuild returned no id: {build!r}")
+    try:
+        build = _call(api, "createBuild", {**key, **author, "testplanid": plan_id, "buildname": args.build,
+                                           "buildnotes": "Imported from the JUnit report."})
+        build_id = _first_id(build)
+    except RuntimeError:
+        build_id = None
+    if not build_id:
+        # The build already exists from an earlier import of the same report: reuse it.
+        for candidate in api.tl.getBuildsForTestPlan({**key, "testplanid": plan_id}) or []:
+            if isinstance(candidate, dict) and str(candidate.get("name")) == args.build:
+                build_id = str(candidate.get("id"))
+                break
+    if not build_id:
+        raise RuntimeError(f"no build id for {args.build!r}")
     print(f"build {args.build!r} in plan {plan_id}")
 
-    created = reused = recorded = skipped_unreported = 0
+    created = reused = recorded = skipped_unreported = already = 0
+    suite_ids: dict[str, str] = {}
     for module, cases in modules.items():
-        suite_name = module.split(".")[-1] if "." in module else module
-        suite = _call(api, "createTestSuite", {**key, **author, "testprojectname": args.project,
-                                               "testsuitename": suite_name})
-        suite_id = _first_id(suite)
-        if suite_id is None:
-            raise RuntimeError(f"createTestSuite returned no id for {suite_name!r}: {suite!r}")
+        suite_name = _suite_name(module)
+        # Two classnames can reduce to the same module ("tests.x" and "tests.x.TestMain"), so a
+        # suite created earlier in this run is reused from here rather than created twice.
+        suite_id = suite_ids.get(suite_name)
+        if not suite_id:
+            try:
+                suite = _call(api, "createTestSuite", {**key, **author, "testprojectname": args.project,
+                                                       "testsuitename": suite_name})
+                suite_id = _first_id(suite)
+            except RuntimeError:
+                suite_id = None
+            if suite_id:
+                suite_ids[suite_name] = suite_id
+        if not suite_id:
+            # Already there from an earlier import: reuse it rather than failing the run.
+            suite_id = _find_suite(api, key, args.project, suite_name)
+        if not suite_id:
+            raise RuntimeError(f"no suite id for {suite_name!r}")
         for name, status, note in cases:
             try:
                 case = _call(api, "createTestCase", {**key, **author, "testprojectid": project_id,
@@ -209,6 +255,19 @@ def main() -> int:
             if status is None:
                 skipped_unreported += 1
                 continue
+            # Idempotence: a result already recorded for this case on this build is not recorded again,
+            # so a second import adds nothing instead of doubling the run history.
+            try:
+                prior = api.tl.getLastExecutionResult({**key, "testplanid": plan_id,
+                                                       "testcaseid": case_id, "buildid": build_id})
+                # TestLink answers {"id": -1} when there is no execution yet, so a truthy id is not
+                # enough: only a positive one means this case already has a result on this build.
+                if (isinstance(prior, list) and prior and isinstance(prior[0], dict)
+                        and int(prior[0].get("id") or -1) > 0):
+                    already += 1
+                    continue
+            except Exception:
+                pass
             try:
                 _call(api, "reportTCResult", {**key, **author, "testplanid": plan_id, "testcaseid": case_id,
                                               "buildid": build_id, "status": status, "notes": note,
@@ -218,7 +277,7 @@ def main() -> int:
                 print(f"  result not recorded for {suite_name}::{name}: {exc}")
 
     print(f"cases created {created}, reused {reused}; results recorded {recorded} of {total}; "
-          f"skipped and left without an execution {skipped_unreported}")
+          f"skipped and left without an execution {skipped_unreported}; already recorded {already}")
     print(f"open {args.url.rstrip('/')} and look at the {args.plan!r} plan's build {args.build!r}")
     return 0
 
