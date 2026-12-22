@@ -17,11 +17,17 @@ class _Inner:
 
     def history(self, symbol: str, limit: int = 100) -> list[MarketBar]:
         self.requested = limit
-        today = datetime.now(timezone.utc).date()
+        # Anchor the newest fake bar on yesterday (UTC), not today. FinalBarsProvider keeps a bar
+        # dated "today" once that market's own session has closed, so a fake ending today made the
+        # assertion below pass or fail by the clock: green at 19:55Z (14:55 in New York, session
+        # open) and red at 23:49Z (18:49, session over) on the same commit. Ending yesterday keeps
+        # exactly what this test checks - over-fetch, drop non-final bars, respect the limit - and
+        # takes the hour out of it.
+        newest = datetime.now(timezone.utc).date() - timedelta(days=1)
         n = min(limit, self.days)
         return [
             MarketBar(
-                date=(today - timedelta(days=n - 1 - i)).isoformat(),
+                date=(newest - timedelta(days=n - 1 - i)).isoformat(),
                 symbol=symbol,
                 open=1.0,
                 high=1.0,
