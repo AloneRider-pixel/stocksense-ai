@@ -72,6 +72,27 @@ A fresh deployment honestly returns `insufficient_data` until real closes arrive
 
 The published figures count real accounts only. `?scope=real` (the default) excludes forecasts made by the shared demo account; `?scope=demo` returns that account's own paper record, labelled as a demo backtest; `?scope=all` pools every scored forecast and is not the published record. Each payload carries `scope` and an `attribution` block with the scored total, the demo account's share, unattributed rows and the real-account count.
 
+## 4.1 Accuracy series - `GET /public/accuracy/series` (no auth)
+
+```bash
+curl "https://stocksense-ai-zvo7.onrender.com/api/v1/public/accuracy/series?scope=demo"
+```
+
+```json
+{"status": "ok",
+ "scope": "demo",
+ "window": {"scored": 29, "first_date": "2026-12-04", "last_date": "2026-12-22", "symbols": ["RELIANCE", "TCS"]},
+ "series": [
+   {"symbol": "RELIANCE", "prediction_date": "2026-12-04", "target_date": "2026-12-05",
+    "actual_date": "2026-12-05", "predicted_close": 1532.4, "actual_close": 1547.1,
+    "baseline_close": 1521.0, "absolute_error": 14.7, "percentage_error": 0.95,
+    "direction_correct": true}
+ ],
+ "methodology": "...", "disclaimer": "..."}
+```
+
+The rows behind `/public/accuracy`, as data a chart can read: one row per reconciled forecast, with the last-close persistence baseline for that forecast's own basis session so a reader can see whether the model beat "tomorrow = today" on that row rather than on an average. Same scopes as `/public/accuracy` (`real` default, `demo`, `all`) and the same exclusion of the shared demo account from the published record. `window` carries the sample size and the first and last scored date, so a figure can never be shown without them. Identity is never included. The app's Accuracy dashboard tab renders this endpoint.
+
 ## 5. Walk-forward backtest - `GET /backtest/{symbol}`
 
 ```bash
@@ -93,7 +114,7 @@ Assumptions: out-of-sample walk-forward, long/flat, no transaction costs, no sho
 ## Full endpoint list
 
 Auth: `POST /auth/register`, `POST /auth/login`, `GET /auth/me`.
-Public: `GET /health`, `GET /public/market-overview`, `GET /public/accuracy`, `GET /public/predictions/latest`.
+Public: `GET /health`, `GET /public/market-overview`, `GET /public/accuracy`, `GET /public/accuracy/series`, `GET /public/predictions/latest`.
 Data: `POST /stocks/{symbol}/ingest`, `GET /stocks/{symbol}/history`, `GET /stocks/{symbol}/indicators`, `GET /symbols`, `GET /screener`.
 Model: `POST /predict`, `GET /predictions`, `GET /predictions/evaluation`, `GET /backtest/{symbol}`, `GET /metrics`.
 Watchlist: `GET/POST /watchlist`, `DELETE /watchlist/{symbol}`.
