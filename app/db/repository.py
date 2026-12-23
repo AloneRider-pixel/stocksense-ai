@@ -636,6 +636,60 @@ class PredictionRepository:
             stmt = stmt.where(PredictionRecord.symbol == symbol.upper())
         return list(self.session.scalars(stmt).all())
 
+    def scored_series(
+        self,
+        *,
+        scope: str = "real",
+        demo_email: str | None = None,
+        symbol: str | None = None,
+        limit: int = 1000,
+    ) -> list[dict[str, object]]:
+        """Every scored forecast as one chartable row, oldest first.
+
+        Same attribution scopes as :meth:`public_accuracy`, so a dashboard
+        plotting these rows plots exactly the record the accuracy endpoint
+        summarises, and the two can never drift apart. Identity is dropped:
+        a row carries the forecast and its outcome, never who asked for it.
+        """
+        records = self.scored_records(
+            symbol=symbol, scope=scope, demo_email=demo_email
+        )
+        baseline = self.baseline_closes_for(records)
+        rows: list[dict[str, object]] = []
+        for rec in records:
+            if rec.actual_close is None:
+                continue
+            base = baseline.get((rec.symbol, rec.prediction_date))
+            rows.append(
+                {
+                    "symbol": rec.symbol,
+                    "prediction_date": rec.prediction_date.isoformat(),
+                    "target_date": (
+                        rec.target_date.isoformat() if rec.target_date else None
+                    ),
+                    "actual_date": (
+                        rec.actual_date.isoformat() if rec.actual_date else None
+                    ),
+                    "predicted_close": round(float(rec.predicted_close), 4),
+                    "actual_close": round(float(rec.actual_close), 4),
+                    "baseline_close": round(float(base), 4) if base is not None else None,
+                    "absolute_error": (
+                        round(float(rec.absolute_error), 4)
+                        if rec.absolute_error is not None
+                        else None
+                    ),
+                    "percentage_error": (
+                        round(float(rec.percentage_error), 4)
+                        if rec.percentage_error is not None
+                        else None
+                    ),
+                    "direction_correct": rec.direction_correct,
+                }
+            )
+        # Oldest scored session first: a chart reads left to right in time.
+        rows.sort(key=lambda row: (str(row["actual_date"] or row["prediction_date"]), str(row["symbol"])))
+        return rows[-limit:] if limit else rows
+
     def index_benchmark_for(
         self,
         records: list[PredictionRecord],

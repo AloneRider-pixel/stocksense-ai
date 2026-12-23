@@ -11,6 +11,7 @@ import Wallet from "./Wallet";
 import Alerts from "./Alerts";
 import NotificationBell from "./NotificationBell";
 import DataHealth from "./DataHealth";
+import AccuracyDashboard from "./AccuracyDashboard";
 
 function fmtPct(v) {
   if (v == null) return "—";
@@ -32,6 +33,7 @@ const TAB_TITLES = {
   screener: "Screener",
   activity: "Prediction activity",
   evaluation: "Model evaluation",
+  accuracy: "Accuracy dashboard",
   backtest: "Backtest",
   portfolio: "Portfolio risk",
   wallet: "Paper wallet",
@@ -331,6 +333,7 @@ export default function Dashboard({ user, onSignOut }) {
           <button type="button" aria-current={tab === "screener" ? "page" : undefined} className={tab === "screener" ? "active" : ""} onClick={() => setTab("screener")}>Screener</button>
           <button type="button" aria-current={tab === "activity" ? "page" : undefined} className={tab === "activity" ? "active" : ""} onClick={() => setTab("activity")}>Prediction activity</button>
           <button type="button" aria-current={tab === "evaluation" ? "page" : undefined} className={tab === "evaluation" ? "active" : ""} onClick={() => setTab("evaluation")}>Model evaluation</button>
+          <button type="button" aria-current={tab === "accuracy" ? "page" : undefined} className={tab === "accuracy" ? "active" : ""} onClick={() => setTab("accuracy")}>Accuracy dashboard</button>
           <button type="button" aria-current={tab === "backtest" ? "page" : undefined} className={tab === "backtest" ? "active" : ""} onClick={() => setTab("backtest")}>Backtest</button>
           <button type="button" aria-current={tab === "wallet" ? "page" : undefined} className={tab === "wallet" ? "active" : ""} onClick={() => setTab("wallet")}>Paper wallet</button>
           <button type="button" aria-current={tab === "portfolio" ? "page" : undefined} className={tab === "portfolio" ? "active" : ""} onClick={() => setTab("portfolio")}>Portfolio risk</button>
@@ -515,6 +518,7 @@ export default function Dashboard({ user, onSignOut }) {
         )}
 
         {tab === "datahealth" && <DataHealth />}
+        {tab === "accuracy" && <AccuracyDashboard />}
         {tab === "scanner" && <Scanner />}
         {tab === "portfolio" && <Portfolio />}
         {tab === "wallet" && <Wallet symbols={symbols} />}
@@ -710,4 +714,3 @@ export default function Dashboard({ user, onSignOut }) {
     </div>
   );
 }
-

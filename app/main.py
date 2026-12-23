@@ -10,6 +10,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.api.routes import router
+from app.api.accuracy_series_routes import router as accuracy_series_router
 from app.api.data_health_routes import router as data_health_router
 from app.graphql_api import graphql_app
 from app.api.scanner_routes import router as scanner_router
@@ -216,6 +217,7 @@ app.include_router(wallet_router, prefix="/api/v1")
 app.include_router(portfolio_router, prefix="/api/v1", tags=["portfolio"])
 app.include_router(alert_router, prefix="/api/v1")
 
+app.include_router(accuracy_series_router, prefix="/api/v1")
 app.include_router(data_health_router, prefix="/api/v1")
 # The read-only graph. It serves stored rows only and exposes no user's own predictions (see
 # app/graphql_api.py), so it sits outside the /api/v1 prefix and needs no auth dependency.
