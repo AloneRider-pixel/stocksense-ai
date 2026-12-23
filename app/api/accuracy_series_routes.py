@@ -40,11 +40,13 @@ def public_accuracy_series(
     key = normalize_symbol(symbol) or None
     session = get_session()
     try:
-        rows = PredictionRepository(session).scored_series(
+        repository = PredictionRepository(session)
+        rows = repository.scored_series(
             scope=scope,
             demo_email=settings.demo_user_email,
             symbol=key,
         )
+        collapsed = int(getattr(repository, "last_collapsed_duplicates", 0) or 0)
     finally:
         session.close()
 
@@ -57,6 +59,7 @@ def public_accuracy_series(
             "first_date": dates[0] if dates else None,
             "last_date": dates[-1] if dates else None,
             "symbols": sorted({str(row["symbol"]) for row in rows}),
+            "duplicates_collapsed": collapsed,
         },
         "series": rows,
         "methodology": (

@@ -8,7 +8,7 @@ that would draw time backwards.
 from datetime import date
 
 from app.core.config import settings
-from app.db.models import User
+from app.db.models import PredictionRecord, User
 from app.db.repository import MarketDataRepository, PredictionRepository, UserRepository
 
 
@@ -93,6 +93,7 @@ def test_series_scopes_and_empty_state(client, session_factory):
         "first_date": None,
         "last_date": None,
         "symbols": [],
+        "duplicates_collapsed": 0,
     }
 
     _seed_two_scored_forecasts(session_factory)
@@ -147,3 +148,79 @@ def test_series_is_ordered_oldest_first(client, session_factory):
     dates = [row["actual_date"] for row in payload["series"]]
     assert dates == sorted(dates)
     assert len(dates) == 2
+def _seed_a_forecast_stored_twice(session_factory):
+    """One forecast, written twice: a repeat request that missed the cache."""
+    session = session_factory()
+    users = UserRepository(session)
+    demo = users.create(User(email=settings.demo_user_email, password_hash="x"))
+    MarketDataRepository(session).upsert_many(
+        [
+            {
+                "date": date(2026, 1, 2),
+                "symbol": "DEMO",
+                "open": 100,
+                "high": 102,
+                "low": 99,
+                "close": 100,
+                "volume": 1000000,
+                "source_provider": "test",
+            },
+            {
+                "date": date(2026, 1, 5),
+                "symbol": "DEMO",
+                "open": 100,
+                "high": 104,
+                "low": 99,
+                "close": 103,
+                "volume": 1200000,
+                "source_provider": "test",
+            },
+        ]
+    )
+    predictions = PredictionRepository(session)
+    predictions.add(
+        user_id=demo.id,
+        symbol="DEMO",
+        prediction_date=date(2026, 1, 2),
+        predicted_close=104,
+        expected_change_pct=0,
+        model="test-model",
+        cached=False,
+    )
+    # The repeat row a cache miss would have written: same forecast, new row.
+    session.add(
+        PredictionRecord(
+            user_id=demo.id,
+            symbol="DEMO",
+            prediction_date=date(2026, 1, 2),
+            predicted_close=104.0,
+            expected_change_pct=0.0,
+            model="test-model",
+            cached=False,
+        )
+    )
+    session.commit()
+    assert predictions.evaluate_pending("DEMO") == 2
+    session.close()
+
+
+def test_series_reports_a_forecast_stored_twice_once(client, session_factory):
+    """The record's unit is one forecast, not one request: a repeat row must not
+    make the sample look larger, and the collapse must be visible."""
+    _seed_a_forecast_stored_twice(session_factory)
+
+    payload = client.get("/api/v1/public/accuracy/series?scope=demo").json()
+    summary = client.get("/api/v1/public/accuracy?scope=demo").json()
+
+    assert payload["window"]["scored"] == 1
+    assert payload["window"]["duplicates_collapsed"] == 1
+    assert len(payload["series"]) == 1
+    assert summary["overall"]["evaluated_predictions"] == 1
+
+
+def test_series_reports_no_collapse_when_every_forecast_is_distinct(client, session_factory):
+    _seed_two_scored_forecasts(session_factory)
+
+    payload = client.get("/api/v1/public/accuracy/series").json()
+
+    assert payload["window"]["duplicates_collapsed"] == 0

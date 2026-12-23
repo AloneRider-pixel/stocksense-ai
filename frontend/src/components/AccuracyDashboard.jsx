@@ -285,6 +285,14 @@ export default function AccuracyDashboard() {
               : "No forecast has been scored yet in this scope, so there is nothing to chart."}
           </p>
 
+          {window.duplicates_collapsed > 0 && (
+            <p className="accuracy-window" data-testid="collapsed-repeats">
+              {window.duplicates_collapsed} repeat
+              {window.duplicates_collapsed === 1 ? "" : "s"} of the same forecast collapsed: one row
+              per forecast, not per request.
+            </p>
+          )}
+
           {window.scored > 0 && (
             <>
               <LineChart points={points} />
