@@ -81,7 +81,7 @@ curl "https://stocksense-ai-zvo7.onrender.com/api/v1/public/accuracy/series?scop
 ```json
 {"status": "ok",
  "scope": "demo",
- "window": {"scored": 29, "first_date": "2026-12-04", "last_date": "2026-12-22", "symbols": ["RELIANCE", "TCS"]},
+ "window": {"scored": 29, "first_date": "2026-12-04", "last_date": "2026-12-22", "symbols": ["RELIANCE", "TCS"], "duplicates_collapsed": 1},
  "series": [
    {"symbol": "RELIANCE", "prediction_date": "2026-12-04", "target_date": "2026-12-05",
     "actual_date": "2026-12-05", "predicted_close": 1532.4, "actual_close": 1547.1,
