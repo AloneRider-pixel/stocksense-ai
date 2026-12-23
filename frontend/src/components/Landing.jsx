@@ -90,6 +90,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const [warming, setWarming] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const warmTimer = useRef(null);
+  const followUpTimers = useRef([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -101,6 +102,23 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
       setWarming(false);
       setLoaded(true);
     };
+    // The reads that follow the overview are separate requests and can fail on
+    // their own - a cold instance or the public rate limit answers one and not
+    // the next. Retrying them keeps a single miss from leaving a card empty for
+    // the whole visit, which is how the demo count went missing while the API
+    // was answering it.
+    const loadWithRetry = (path, apply, tries = 6) => {
+      api(path)
+        .then((data) => {
+          if (!cancelled) apply(data);
+        })
+        .catch(() => {
+          if (cancelled || tries <= 1) return;
+          const timer = setTimeout(() => loadWithRetry(path, apply, tries - 1), 10000);
+          followUpTimers.current.push(timer);
+        });
+    };
+
     // The free-tier backend can answer 503 (BOOTSTRAP_UNAVAILABLE) or time out for
     // several minutes after idle. Retry quietly instead of showing an empty page.
     const loadAll = () => {
@@ -112,9 +130,9 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           setLive(true);
           writeSaved({ overview: data });
           finish();
-          api("/public/accuracy").then((d) => { if (!cancelled) { setAccuracy(d); setAccuracyLive(true); if (d?.scope === "real") writeSaved({ accuracy: d }); } }).catch(() => {});
-          api("/public/accuracy?scope=demo").then((d) => { if (!cancelled) setDemoScored(Number(d?.overall?.evaluated_predictions) || null); }).catch(() => {});
-          api("/public/predictions/latest").then((d) => { if (!cancelled) { setLatest(d); writeSaved({ latest: d }); } }).catch(() => {});
+          loadWithRetry("/public/accuracy", (d) => { setAccuracy(d); setAccuracyLive(true); if (d?.scope === "real") writeSaved({ accuracy: d }); });
+          loadWithRetry("/public/accuracy?scope=demo", (d) => setDemoScored(Number(d?.overall?.evaluated_predictions) || null));
+          loadWithRetry("/public/predictions/latest", (d) => { setLatest(d); writeSaved({ latest: d }); });
         })
         .catch((err) => {
           if (cancelled) return;
@@ -132,6 +150,8 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
     loadAll();
     return () => {
       cancelled = true;
+      followUpTimers.current.forEach(clearTimeout);
+      followUpTimers.current = [];
       clearTimeout(warmTimer.current);
     };
   }, []);
