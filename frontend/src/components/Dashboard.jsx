@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { greetingFor } from "../lib/greeting.js";
 import { api } from "../lib/api";
 import { FALLBACK_SYMBOLS, IS_DEMO } from "../config";
 import Brand from "./Brand";
@@ -348,7 +349,7 @@ export default function Dashboard({ user, onSignOut }) {
         <header>
           <div>
             <p className="eyebrow">{(TAB_TITLES[tab] || "Overview").toUpperCase()}</p>
-            <h1>{tab === "datahealth" ? "Data evidence" : `Good evening, ${firstName}`}</h1>
+            <h1>{tab === "datahealth" ? "Data evidence" : `${greetingFor()}, ${firstName}`}</h1>
             <p className="muted">{tab === "datahealth" ? "Stored coverage, missing checks and source-use limits." : (dataSource ? "Market data: " + dataSource + ". " : "") + "Model signals and a scored prediction record."}</p>
             {freshness && freshness.newest && (
               <p className="source-line" data-testid="source-as-of">
