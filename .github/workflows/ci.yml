@@ -108,6 +108,10 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      - name: Test the header greeting across the day
+        working-directory: frontend
+        run: node tests/greeting.mjs
+
       - name: Install browser for offline startup regressions
         working-directory: frontend
         run: npx playwright install --with-deps chromium
