@@ -1,0 +1,44 @@
+# TestLink 1.9.20 with its own database, so the suite and its run history live somewhere a person
+# can open. One command: `docker compose up -d`, then http://localhost:8080 (admin / admin on a
+# first boot - change it if the port is reachable by anyone else).
+#
+# NOT YET EXECUTED in the environment this was authored in: that box had no docker daemon, so the
+# instance the importer was proved against was assembled directly (MariaDB 11.4 + PHP 8.3 +
+# TestLink 1.9.20 from the upstream source). The images below are the upstream ones; the first
+# person with docker should run it once and correct anything that disagrees.
+services:
+  db:
+    image: mariadb:11.4
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: testlink
+      MARIADB_USER: testlink
+      MARIADB_PASSWORD: testlink
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  testlink:
+    image: testlink/testlink:1.9.20
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+    environment:
+      # The image's entrypoint writes config_db.inc.php from these on first boot.
+      TESTLINK_DB_HOST: db
+      TESTLINK_DB_NAME: testlink
+      TESTLINK_DB_USER: testlink
+      TESTLINK_DB_PASS: testlink
+    volumes:
+      - uploads:/var/testlink/uploads
+
+volumes:
+  db:
+  uploads:
