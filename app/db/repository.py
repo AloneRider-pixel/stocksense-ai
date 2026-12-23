@@ -162,6 +162,39 @@ def finality_metadata(rows: list[MarketBarRecord]) -> dict[str, object]:
 ACCURACY_SCOPES = ("real", "demo", "all")
 
 
+def _collapse_scored_repeats(
+    records: list[PredictionRecord],
+) -> tuple[list[PredictionRecord], int]:
+    """One row per forecast, even when the same forecast was stored twice.
+
+    A repeat request for the same basis session can miss the cache and write a
+    second row carrying the same predicted close. Both rows are then scored, so
+    counting both would report one forecast as two. A forecast's identity is
+    (symbol, basis session, realized session, model, predicted close): the
+    earliest row is kept and the rest are counted, never dropped silently.
+    """
+    seen: dict[tuple[object, ...], PredictionRecord] = {}
+    collapsed = 0
+    for rec in records:
+        key = (
+            rec.symbol,
+            rec.prediction_date,
+            rec.actual_date,
+            rec.model,
+            round(float(rec.predicted_close), 4),
+        )
+        first = seen.get(key)
+        if first is None:
+            seen[key] = rec
+            continue
+        collapsed += 1
+        if first.created_at and rec.created_at and rec.created_at < first.created_at:
+            seen[key] = rec
+    if not collapsed:
+        return records, 0
+    return list(seen.values()), collapsed
+
+
 def _apply_accuracy_scope(
     stmt,
     scope: str,
@@ -242,6 +275,30 @@ class PredictionRepository:
         model: str,
         cached: bool,
     ) -> PredictionRecord:
+        same_owner = (
+            PredictionRecord.user_id.is_(None)
+            if user_id is None
+            else PredictionRecord.user_id == user_id
+        )
+        existing = self.session.scalar(
+            select(PredictionRecord)
+            .where(
+                same_owner,
+                PredictionRecord.symbol == symbol,
+                PredictionRecord.prediction_date == prediction_date,
+                PredictionRecord.model == model,
+            )
+            .order_by(PredictionRecord.created_at.asc())
+            .limit(1)
+        )
+        if (
+            existing is not None
+            and abs(float(existing.predicted_close) - float(predicted_close)) < 1e-6
+        ):
+            # The same forecast served twice is one forecast: keep the row that
+            # already exists so the published record cannot count it twice.
+            return existing
+
         record = PredictionRecord(
             user_id=user_id,
             symbol=symbol,
@@ -507,6 +564,8 @@ class PredictionRepository:
         if not records:
             return []
 
+        records, _ = _collapse_scored_repeats(records)
+
         baseline_closes: dict[tuple[str, date], float] = {}
         for rec in records:
             key = (rec.symbol, rec.prediction_date)
@@ -634,7 +693,10 @@ class PredictionRepository:
         )
         if symbol:
             stmt = stmt.where(PredictionRecord.symbol == symbol.upper())
-        return list(self.session.scalars(stmt).all())
+        records, self.last_collapsed_duplicates = _collapse_scored_repeats(
+            list(self.session.scalars(stmt).all())
+        )
+        return records
 
     def scored_series(
         self,
