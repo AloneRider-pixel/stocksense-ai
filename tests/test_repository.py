@@ -3,7 +3,7 @@ from datetime import date
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
-from app.db.models import Base, User
+from app.db.models import Base, PredictionRecord, User
 from app.db.repository import (
     MarketDataRepository,
     PredictionRepository,
@@ -238,3 +238,44 @@ def test_public_accuracy_excludes_the_demo_account_by_default() -> None:
         "unattributed": 0,
         "real_accounts": 1,
     }
+def test_add_does_not_store_the_same_forecast_twice() -> None:
+    """A forecast served twice is one forecast: the second request returns the
+    stored row instead of writing a duplicate that would be scored again."""
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        repository = PredictionRepository(session)
+        first = repository.add(
+            user_id=None,
+            symbol="DEMO",
+            prediction_date=date(2026, 1, 2),
+            predicted_close=104.0,
+            expected_change_pct=0.0,
+            model="test-model",
+            cached=False,
+        )
+        again = repository.add(
+            user_id=None,
+            symbol="DEMO",
+            prediction_date=date(2026, 1, 2),
+            predicted_close=104.0,
+            expected_change_pct=0.0,
+            model="test-model",
+            cached=False,
+        )
+        assert again.id == first.id
+        assert session.query(PredictionRecord).count() == 1
+
+        # A genuinely different forecast for the same session is still stored.
+        different = repository.add(
+            user_id=None,
+            symbol="DEMO",
+            prediction_date=date(2026, 1, 2),
+            predicted_close=105.5,
+            expected_change_pct=1.0,
+            model="test-model",
+            cached=False,
+        )
+        assert different.id != first.id
+        assert session.query(PredictionRecord).count() == 2
