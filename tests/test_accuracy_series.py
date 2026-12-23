@@ -93,6 +93,7 @@ def test_series_scopes_and_empty_state(client, session_factory):
         "first_date": None,
         "last_date": None,
         "symbols": [],
+        "duplicates_collapsed": 0,
     }
 
     _seed_two_scored_forecasts(session_factory)
