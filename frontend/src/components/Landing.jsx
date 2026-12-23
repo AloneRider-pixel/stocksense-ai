@@ -75,6 +75,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const [accuracy, setAccuracy] = useState(saved ? saved.accuracy || null : null);
   const [latest, setLatest] = useState(saved ? saved.latest || null : null);
   const [live, setLive] = useState(false);
+  const [demoScored, setDemoScored] = useState(saved ? (saved.accuracy?.attribution?.demo_account || 0) : 0);
   const [showAll, setShowAll] = useState(false);
   const [warming, setWarming] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -102,6 +103,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           writeSaved({ overview: data });
           finish();
           api("/public/accuracy").then((d) => { if (!cancelled) { setAccuracy(d); if (d?.scope === "real") writeSaved({ accuracy: d }); } }).catch(() => {});
+          api("/public/accuracy?scope=demo").then((d) => { if (!cancelled) setDemoScored(Number(d?.overall?.evaluated_predictions) || 0); }).catch(() => {});
           api("/public/predictions/latest").then((d) => { if (!cancelled) { setLatest(d); writeSaved({ latest: d }); } }).catch(() => {});
         })
         .catch((err) => {
@@ -132,7 +134,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const scored = overall.evaluated_predictions || 0;
 
   const stats = [
-    { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: scored > 0 && scored < 30 ? "too few to judge accuracy yet" : "reconciled vs real closes" },
+    { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: [scored > 0 && scored < 30 ? "too few to judge accuracy yet" : "reconciled vs real closes", demoScored > 0 ? `the shared demo paper record has ${demoScored} scored, shown in the accuracy dashboard` : null].filter(Boolean).join("; ") },
     { label: "Pooled model hit rate", value: overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : null, hint: "scored forecasts from real accounts, all symbols and versions" },
     { label: "Pooled mean absolute error", value: overall.mae != null ? Number(overall.mae).toFixed(2) : null, hint: "price units pooled across symbols; the percentage figure in the hero is the scale-free one" },
     { label: "Naive baseline hit rate", value: overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : null, hint: "always-up guess, same period" },
