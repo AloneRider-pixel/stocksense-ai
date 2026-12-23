@@ -64,6 +64,11 @@ const STEPS = [
 
 const STACK = ["FastAPI", "PostgreSQL", "Redis", "scikit-learn", "React", "Docker", "GitHub Actions"];
 
+// A hit rate on a handful of forecasts is not a weaker claim, it is a different
+// kind of claim: below this sample the page shows the count instead of a
+// percentage, so a reader cannot mistake two observations for a track record.
+const MIN_JUDGEABLE_SAMPLE = 30;
+
 function fmtPct(v, signed = true) {
   if (v == null) return "—";
   return (signed && v >= 0 ? "+" : "") + Number(v).toFixed(2) + "%";
@@ -132,12 +137,13 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const fallbackSymbols = overview?.symbols || [];
   const overall = accuracy?.overall || {};
   const scored = overall.evaluated_predictions || 0;
+  const judgeable = scored >= MIN_JUDGEABLE_SAMPLE;
 
   const stats = [
     { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: [scored > 0 && scored < 30 ? "too few to judge accuracy yet" : "reconciled vs real closes", demoScored > 0 ? `the shared demo paper record has ${demoScored} scored, shown in the accuracy dashboard` : null].filter(Boolean).join("; ") },
-    { label: "Pooled model hit rate", value: overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : null, hint: "scored forecasts from real accounts, all symbols and versions" },
+    { label: "Pooled model hit rate", value: judgeable && overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : "too few", hint: judgeable ? "scored forecasts from real accounts, all symbols and versions" : `needs ${MIN_JUDGEABLE_SAMPLE} scored forecasts to mean anything; ${scored} so far` },
     { label: "Pooled mean absolute error", value: overall.mae != null ? Number(overall.mae).toFixed(2) : null, hint: "price units pooled across symbols; the percentage figure in the hero is the scale-free one" },
-    { label: "Naive baseline hit rate", value: overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : null, hint: "always-up guess, same period" },
+    { label: "Naive baseline hit rate", value: judgeable && overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "too few", hint: judgeable ? "always-up guess, same period" : `needs ${MIN_JUDGEABLE_SAMPLE} scored forecasts to mean anything; ${scored} so far` },
   ];
 
   return (
@@ -175,7 +181,9 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
             <div><strong>{overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"}</strong><span>smaller miss than persistence</span></div>
           </div>
           <p className="hero-evidence-secondary">
-            {scored > 0 && overall.directional_accuracy_pct != null
+            {scored > 0 && !judgeable
+              ? `Direction is not shown on ${scored} scored forecast${scored === 1 ? "" : "s"}: a hit rate needs ${MIN_JUDGEABLE_SAMPLE} before it means anything.`
+              : scored > 0 && overall.directional_accuracy_pct != null
               ? `Direction, shown for completeness: ${Number(overall.directional_accuracy_pct).toFixed(1)}% model vs ${overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"} always-up over the same ${scored} - ${overall.directional_accuracy_pct === overall.baseline_directional_accuracy_pct ? "a tie, so direction alone is no evidence of skill here" : overall.baseline_directional_accuracy_pct != null && overall.directional_accuracy_pct < overall.baseline_directional_accuracy_pct ? "behind the always-up baseline, so the model loses to a coin-flip rule and direction is no evidence of skill here" : "not a like-for-like skill claim on its own"}.`
               : "Direction has no scored forecasts to compare yet."}
           </p>
@@ -306,7 +314,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
                     <td className={row.improvement_vs_persistence_pct == null ? "" : row.improvement_vs_persistence_pct >= 0 ? "positive" : "negative"}>
                       {row.improvement_vs_persistence_pct == null ? "n/a" : fmtPct(row.improvement_vs_persistence_pct, true).replace("%", "") + "%"}
                     </td>
-                    <td>{row.directional_accuracy_pct == null ? "n/a" : Number(row.directional_accuracy_pct).toFixed(1) + "%"}</td>
+                    <td>{row.directional_accuracy_pct == null || row.evaluated_predictions < MIN_JUDGEABLE_SAMPLE ? `too few (n=${row.evaluated_predictions})` : Number(row.directional_accuracy_pct).toFixed(1) + "%"}</td>
                   </tr>
                 ))}
               </tbody>
