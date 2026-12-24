@@ -81,6 +81,9 @@ const fmtDay = (iso) => {
 const slateNote = (row, slateDate) => {
   const basis = slateDate || row?.prediction_date;
   if (!basis) return "stored forecast";
+  // A saved copy written before the API carried this mark has no flag to read,
+  // so say when it is from and claim nothing about today's run.
+  if (row?.in_current_slate === undefined) return `stored ${fmtDay(row?.prediction_date)}`;
   if (row?.in_current_slate) return `from the ${fmtDay(basis)} run`;
   const age = row?.basis_age_days;
   const when = fmtDay(row?.prediction_date);
