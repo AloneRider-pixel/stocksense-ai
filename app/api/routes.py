@@ -247,7 +247,7 @@ def public_market_overview(
     slate_date = max((record.prediction_date for record in latest), default=None)
 
     payload = {
-        "slate_date": slate_date.isoformat() if slate_date else None,
+        
         "symbols": snapshots,
         "data_source": _describe_sources(snapshots),
         "source_providers": _all_tags(snapshots),
@@ -430,10 +430,17 @@ def public_latest_predictions() -> dict[str, object]:
     session = get_session()
     try:
         latest = PredictionRepository(session).latest_per_symbol()
+
+    # The newest basis session across the stored slate. A row on that date is a
+    # forecast for the next session; a row older than it is a leftover the daily
+    # slate no longer covers, and a reader has to be able to tell the two apart
+    # without knowing what a slate is.
+    slate_date = max((record.prediction_date for record in latest), default=None)
     finally:
         session.close()
 
     payload = {
+        "slate_date": slate_date.isoformat() if slate_date else None,
         "predictions": [
             {
                 "symbol": record.symbol,
