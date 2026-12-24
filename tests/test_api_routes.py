@@ -943,3 +943,45 @@ def test_overview_serves_stored_rows_without_calling_a_provider(
     assert response.status_code == 200, response.text
     symbols = {row["symbol"] for row in response.json()["symbols"]}
     assert "RELIANCE" in symbols
+
+def test_latest_predictions_mark_which_rows_are_current_slate(client, session_factory):
+    """A symbol the daily slate no longer covers must not read as current.
+
+    The endpoint returns one row per symbol across every symbol it has ever
+    stored, so rows from an older basis sit beside today's. Each row says
+    whether it belongs to the newest basis session and how old it is.
+    """
+    from datetime import date
+
+    from app.db.repository import PredictionRepository
+
+    session = session_factory()
+    predictions = PredictionRepository(session)
+    predictions.add(
+        user_id=None,
+        symbol="CURRENT",
+        prediction_date=date(2026, 12, 23),
+        predicted_close=100.0,
+        expected_change_pct=0.5,
+        model="test-model",
+        cached=False,
+    )
+    predictions.add(
+        user_id=None,
+        symbol="LEFTOVER",
+        prediction_date=date(2026, 12, 7),
+        predicted_close=50.0,
+        expected_change_pct=-0.2,
+        model="test-model",
+        cached=False,
+    )
+    session.close()
+
+    payload = client.get("/api/v1/public/predictions/latest").json()
+
+    assert payload["slate_date"] == "2026-12-23"
+    rows = {row["symbol"]: row for row in payload["predictions"]}
+    assert rows["CURRENT"]["in_current_slate"] is True
+    assert rows["CURRENT"]["basis_age_days"] == 0
+    assert rows["LEFTOVER"]["in_current_slate"] is False
+    assert rows["LEFTOVER"]["basis_age_days"] == 16
