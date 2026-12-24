@@ -67,6 +67,27 @@ const STACK = ["FastAPI", "PostgreSQL", "Redis", "scikit-learn", "React", "Docke
 // A hit rate on a handful of forecasts is not a weaker claim, it is a different
 // kind of claim: below this sample the page shows the count instead of a
 // percentage, so a reader cannot mistake two observations for a track record.
+
+// A card only speaks for today's run if its row belongs to the newest basis
+// session in the payload. Rows older than that are leftovers for symbols the
+// daily run no longer covers, and they say when they are from.
+const fmtDay = (iso) => {
+  if (!iso) return "";
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+};
+
+const slateNote = (row, slateDate) => {
+  const basis = slateDate || row?.prediction_date;
+  if (!basis) return "stored forecast";
+  if (row?.in_current_slate) return `from the ${fmtDay(basis)} run`;
+  const age = row?.basis_age_days;
+  const when = fmtDay(row?.prediction_date);
+  return age && age > 0
+    ? `not in the ${fmtDay(basis)} run - ${age} days old, stored ${when}`
+    : `not in the ${fmtDay(basis)} run - stored ${when}`;
+};
 const MIN_JUDGEABLE_SAMPLE = 30;
 
 function fmtPct(v, signed = true) {
@@ -257,7 +278,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
                   <span className={(p.expected_change_pct ?? 0) >= 0 ? "positive" : "negative"}>
                     predicted {p.prediction_date}
                   </span>
-                  <small>stored forecast</small>
+                  <small>{slateNote(p, latest?.slate_date)}</small>
                 </div>
               ))
             : fallbackSymbols.map((s) => (
