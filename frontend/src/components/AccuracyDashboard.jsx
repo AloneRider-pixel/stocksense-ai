@@ -201,7 +201,7 @@ function SymbolBars({ rows }) {
   );
 }
 
-export default function AccuracyDashboard() {
+export default function AccuracyDashboard({ readOnly = false }) {
   const [scope, setScope] = useState("demo");
   const [payload, setPayload] = useState(null);
   const [error, setError] = useState("");
