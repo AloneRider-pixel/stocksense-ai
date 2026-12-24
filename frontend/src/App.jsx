@@ -4,9 +4,17 @@ import { IS_DEMO } from "./config";
 import Landing from "./components/Landing";
 import AuthScreen from "./components/AuthScreen";
 import Dashboard from "./components/Dashboard";
+import PublicRecord from "./components/PublicRecord";
+
+const PUBLIC_RECORD_HASH = "#accuracy-record";
 
 export default function App() {
   const [view, setView] = useState("landing");
+  // A shareable address for the record itself, so a reader who is sent a link
+  // lands on the dashboard rather than on a sign-in it does not need.
+  const [publicRecord, setPublicRecord] = useState(
+    () => typeof window !== "undefined" && window.location.hash === PUBLIC_RECORD_HASH,
+  );
   const [authMode, setAuthMode] = useState("login");
   const [user, setUser] = useState(null);
   const [authError, setAuthError] = useState("");
@@ -56,6 +64,12 @@ export default function App() {
       controller.abort();
     };
   }, [bootAttempt]);
+
+  useEffect(() => {
+    const onHash = () => setPublicRecord(window.location.hash === PUBLIC_RECORD_HASH);
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   async function login(email, password) {
     const result = await api("/auth/login", {
@@ -107,6 +121,11 @@ export default function App() {
     clearToken();
     setUser(null);
     setView("landing");
+  }
+
+  // The record page needs no account, so it answers before any session check.
+  if (publicRecord) {
+    return <PublicRecord />;
   }
 
   if (booting) {
