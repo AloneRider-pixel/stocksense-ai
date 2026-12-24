@@ -336,6 +336,10 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           the per-symbol table also compares percentage error with last-close persistence.
           Pending forecasts, cached responses and failed saves are not new scored records.
         </p>
+        <p className="muted">
+          <a href="#accuracy-record">Open the full accuracy record</a> - every scored forecast drawn
+          against the last-close baseline, with the sample size beside it. No account needed.
+        </p>
         <div className="stat-grid">
           {stats.map((s) => (
             <article className={"stat-card" + (s.value == null ? " skeleton-card" : "")} key={s.label}>

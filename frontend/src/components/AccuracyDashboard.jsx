@@ -201,7 +201,7 @@ function SymbolBars({ rows }) {
   );
 }
 
-export default function AccuracyDashboard() {
+export default function AccuracyDashboard({ readOnly = false }) {
   const [scope, setScope] = useState("demo");
   const [payload, setPayload] = useState(null);
   const [error, setError] = useState("");
@@ -251,7 +251,7 @@ export default function AccuracyDashboard() {
             next realized close. These charts are that record, not a backtest.
           </p>
         </div>
-        <div className="accuracy-scopes" role="group" aria-label="Attribution scope">
+        <div className={readOnly ? "accuracy-scopes hidden" : "accuracy-scopes"} role="group" aria-label="Attribution scope">
           {SCOPES.map((option) => (
             <button
               key={option.id}
