@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 
 // The accuracy sandbox already stores every forecast it serves and reconciles
@@ -232,6 +232,20 @@ export default function AccuracyDashboard({ readOnly = false }) {
     };
   }, [scope, attempt]);
 
+    // On the public page nobody has a reason to press Retry, and a free-host
+  // instance can take a minute to wake on the first request. Try again quietly
+  // for about two minutes before saying anything is wrong.
+  const autoRetries = useRef(0);
+  useEffect(() => {
+    if (!readOnly || !error) return undefined;
+    if (autoRetries.current >= 20) return undefined;
+    const timer = setTimeout(() => {
+      autoRetries.current += 1;
+      setAttempt((n) => n + 1);
+    }, 6000);
+    return () => clearTimeout(timer);
+  }, [readOnly, error, attempt]);
+
   const rows = payload?.series || [];
   const points = useMemo(() => cumulativeByDate(rows), [rows]);
   const symbols = useMemo(() => perSymbol(rows), [rows]);
@@ -270,7 +284,11 @@ export default function AccuracyDashboard({ readOnly = false }) {
 
       {!loading && error && (
         <div className="chart-error" role="alert">
-          <p>{error}</p>
+          <p>
+            {readOnly
+              ? "The record is not answering yet. This server wakes on the first request, which can take up to a minute; this page is retrying by itself."
+              : error}
+          </p>
           <button type="button" onClick={() => setAttempt((n) => n + 1)}>
             Retry
           </button>
