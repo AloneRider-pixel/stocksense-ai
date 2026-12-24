@@ -10,7 +10,7 @@ export default function PublicRecord() {
       <header className="public-record-head">
         <a className="brand" href="#top">StockSense AI</a>
         <nav>
-          <a href="#top">Home</a>
+          <a href="/">Open the app</a>
           <a href="#accuracy-record" aria-current="page">Accuracy record</a>
         </nav>
       </header>
