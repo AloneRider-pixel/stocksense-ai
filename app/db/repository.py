@@ -791,6 +791,27 @@ class PredictionRepository:
         what any future return will be.
         """
         index_closes: dict[date, float] = {}
+        # One query for every index close these windows can ask for, so the
+        # lookup below answers from the dict. Asking per day made the public
+        # accuracy read cost a round-trip per date, which was most of what a
+        # cold read spent its time on. A date with no index bar still falls
+        # through to the single query below, exactly as before.
+        _wanted_days = {
+            day
+            for rec in records
+            for day in (rec.prediction_date, rec.actual_date)
+            if day is not None
+        }
+        if _wanted_days:
+            for _day, _close in self.session.execute(
+                select(MarketBarRecord.date, MarketBarRecord.close).where(
+                    MarketBarRecord.symbol == index_symbol,
+                    MarketBarRecord.date.in_(_wanted_days),
+                )
+            ).all():
+                if _close is not None:
+                    index_closes[_day] = float(_close)
+
 
         def index_close(day: date) -> float | None:
             if day not in index_closes:
