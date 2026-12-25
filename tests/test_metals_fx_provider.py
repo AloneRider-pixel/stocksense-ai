@@ -1,11 +1,10 @@
-"""Metals/FX chained provider: Twelve Data primary, Yahoo fallback."""
+"""Metals/FX provider: Yahoo Finance only, after the Twelve Data path was removed."""
 
 from __future__ import annotations
 
 from app.market_data.base import MarketBar
 from app.market_data.factory import get_provider_for_symbol
 from app.market_data.metals_fx import METALS_FX_SYMBOLS, MetalsFXProvider
-from app.market_data.twelve_data import TwelveDataError
 from app.market_data.yfinance_provider import YFinanceNSEProvider
 
 
@@ -23,44 +22,14 @@ def test_registry_routes_metals_and_fx_to_chain():
         assert isinstance(get_provider_for_symbol(symbol), MetalsFXProvider)
 
 
-def test_twelve_data_symbol_mapping():
-    assert METALS_FX_SYMBOLS["GOLD"] == ("XAU/USD", "GC=F")
-    assert METALS_FX_SYMBOLS["SILVER"] == ("XAG/USD", "SI=F")
-    assert METALS_FX_SYMBOLS["USDINR"] == ("USD/INR", "USDINR=X")
+def test_yahoo_symbol_mapping():
+    # Metals use the COMEX futures ticker because the spot tickers return no data.
+    assert METALS_FX_SYMBOLS["GOLD"] == "GC=F"
+    assert METALS_FX_SYMBOLS["SILVER"] == "SI=F"
+    assert METALS_FX_SYMBOLS["USDINR"] == "USDINR=X"
 
 
-def test_prefers_twelve_data_when_key_configured(monkeypatch):
-    monkeypatch.setattr("app.core.config.settings.twelve_data_api_key", "k")
-    calls = []
-    provider = MetalsFXProvider()
-    monkeypatch.setattr(
-        provider._twelve_data, "history", lambda s, limit: calls.append(s) or _bar(s)
-    )
-    bars = provider.history("GOLD", limit=5)
-    assert calls == ["XAU/USD"]
-    # bars are tagged with the display symbol for storage and validation
-    assert bars[0].symbol == "GOLD"
-
-
-def test_falls_back_to_yahoo_on_twelve_data_error(monkeypatch):
-    monkeypatch.setattr("app.core.config.settings.twelve_data_api_key", "k")
-    provider = MetalsFXProvider()
-
-    def boom(symbol, limit):
-        raise TwelveDataError("rate limited")
-
-    calls = []
-    monkeypatch.setattr(provider._twelve_data, "history", boom)
-    monkeypatch.setattr(
-        provider._yfinance, "history", lambda s, limit: calls.append(s) or _bar(s)
-    )
-    bars = provider.history("USDINR", limit=5)
-    assert calls == ["USDINR=X"]
-    assert bars[0].symbol == "USDINR"
-
-
-def test_uses_yahoo_when_no_key(monkeypatch):
-    monkeypatch.setattr("app.core.config.settings.twelve_data_api_key", "")
+def test_reads_from_yahoo(monkeypatch):
     provider = MetalsFXProvider()
     calls = []
     monkeypatch.setattr(

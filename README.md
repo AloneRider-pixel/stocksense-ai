@@ -43,7 +43,7 @@ Click **Live dashboard** on the landing page. One click signs you into a shared 
 
 ![StockSense AI prediction for RELIANCE, generated 20 December 2026](docs/screenshots/dashboard-prediction.png)
 
-The demo serves real daily market data (Yahoo Finance for NSE equities, the NIFTY 50 index, metals, and FX; Twelve Data for optional US symbols; bars may be delayed). Metals are USD spot indications, not MCX futures. FX rates are indicative interbank levels, not executable prices. The live track record builds as stored forecasts are reconciled against real closes.
+The demo serves real daily market data (Yahoo Finance for NSE equities, the NIFTY 50 index, metals, and FX; Twelve Data for optional US symbols; bars may be delayed). Metals come from COMEX futures tickers on Yahoo (delayed, not spot, not MCX). FX rates are indicative interbank levels, not executable prices. The live track record builds as stored forecasts are reconciled against real closes.
 
 ## Honest limits
 
