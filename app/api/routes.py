@@ -61,7 +61,7 @@ _PROVIDER_LABELS = {
     "CSVMarketDataProvider": "local CSV file data (not live market data)",
     "yfinance_nse": "daily bars recorded as yfinance_nse (Yahoo Finance NSE path)",
     "twelve_data": "daily bars recorded as twelve_data (Twelve Data path)",
-    "metals_fx": "metals/FX daily bars recorded as metals_fx (the stored tag does not say which upstream answered)",
+    "metals_fx": "metals/FX daily bars from Yahoo Finance (COMEX futures tickers for metals, spot tickers for FX; may be delayed)",
 }
 
 
