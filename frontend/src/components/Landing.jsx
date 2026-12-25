@@ -109,7 +109,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const [accuracyLive, setAccuracyLive] = useState(false);
   // Null until the live demo-scope read answers: a saved copy's attribution is
   // a different day's record, and showing it under a live banner is a lie.
-  const [demoScored, setDemoScored] = useState(null);
+  const [demoOverall, setDemoOverall] = useState(null);
   const [showAll, setShowAll] = useState(false);
   const [warming, setWarming] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -155,7 +155,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           writeSaved({ overview: data });
           finish();
           loadWithRetry("/public/accuracy", (d) => { setAccuracy(d); setAccuracyLive(true); if (d?.scope === "real") writeSaved({ accuracy: d }); });
-          loadWithRetry("/public/accuracy?scope=demo", (d) => setDemoScored(Number(d?.overall?.evaluated_predictions) || null));
+          loadWithRetry("/public/accuracy?scope=demo", (d) => setDemoOverall(d?.overall || null));
           loadWithRetry("/public/predictions/latest", (d) => { setLatest(d); writeSaved({ latest: d }); });
         })
         .catch((err) => {
@@ -186,6 +186,8 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const fallbackSymbols = overview?.symbols || [];
   const overall = accuracy?.overall || {};
   const scored = overall.evaluated_predictions || 0;
+  const demoScored = demoOverall?.evaluated_predictions || null;
+  const demoJudgeable = demoScored != null && demoScored >= MIN_JUDGEABLE_SAMPLE;
   const judgeable = scored >= MIN_JUDGEABLE_SAMPLE;
 
   const stats = [
@@ -339,6 +341,27 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         <p className="muted">
           <a href="#accuracy-record">Open the full accuracy record</a> - every scored forecast drawn
           against the last-close baseline, with the sample size beside it. No account needed.
+        </p>
+        <p className="record-lead" data-testid="demo-record-lead">
+          {demoJudgeable ? (
+            <>
+              The shared demo account&apos;s paper record is the one with the sample behind it:{" "}
+              <strong>{demoScored}</strong> scored forecasts,{" "}
+              {demoOverall?.directional_accuracy_pct != null ? (
+                <>
+                  <strong>{Number(demoOverall.directional_accuracy_pct).toFixed(1)}%</strong> direction
+                  against a{" "}
+                  <strong>{Number(demoOverall.baseline_directional_accuracy_pct ?? 0).toFixed(1)}%</strong>{" "}
+                  always-up baseline
+                </>
+              ) : (
+                "direction not yet measurable"
+              )}
+              . <a href="#accuracy-record">See it drawn</a>.
+            </>
+          ) : (
+            <>The record fills as forecasts are scored; nothing here is a claim about returns.</>
+          )}
         </p>
         <div className="stat-grid">
           {stats.map((s) => (
