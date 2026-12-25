@@ -184,7 +184,13 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const savedOn = saved ? String(saved.saved_at).slice(0, 10) : "";
   const predictions = latest?.predictions || [];
   const fallbackSymbols = overview?.symbols || [];
-  const overall = accuracy?.overall || {};
+  // The page's claim is the shared demo account's paper record: it is the one
+  // with a sample. The signed-in scope holds a couple of forecasts, and leading
+  // with it made four cards say "too few" while the record right above them said
+  // 86 - a skimmer reads the cards, so the record leads and the signed-in scope
+  // is named where it belongs.
+  const signedIn = accuracy?.overall || {};
+  const overall = (demoOverall?.evaluated_predictions || 0) > 0 ? demoOverall : signedIn;
   const scored = overall.evaluated_predictions || 0;
   const demoScored = demoOverall?.evaluated_predictions || null;
   const demoJudgeable = demoScored != null && demoScored >= MIN_JUDGEABLE_SAMPLE;
@@ -374,6 +380,13 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         </div>
         {accuracy?.symbols?.length > 0 && (
           <div className="accuracy-wrap">
+            <p className="accuracy-window" data-testid="per-symbol-scope">
+              Per symbol, signed-in accounts only: {signedIn.evaluated_predictions || 0} scored
+              forecast{(signedIn.evaluated_predictions || 0) === 1 ? "" : "s"}
+              {(signedIn.evaluated_predictions || 0) >= MIN_JUDGEABLE_SAMPLE
+                ? "."
+                : ` - fewer than the ${MIN_JUDGEABLE_SAMPLE} a rate needs, so every hit rate below says too few.`}
+            </p>
             <table className="accuracy-table">
               <thead>
                 <tr>
