@@ -44,7 +44,6 @@ def test_drop_non_session_bars_keeps_weekdays_only():
 
 
 def test_metals_provider_drops_vendor_weekend_bars(monkeypatch):
-    monkeypatch.setattr("app.core.config.settings.twelve_data_api_key", "k")
     provider = MetalsFXProvider()
 
     # A month of calendar days: the vendor returns a row for every one of them.
@@ -52,7 +51,7 @@ def test_metals_provider_drops_vendor_weekend_bars(monkeypatch):
     calendar_bars = [_bar(today - timedelta(days=offset)) for offset in range(1, 31)]
     requested: list[int] = []
     monkeypatch.setattr(
-        provider._twelve_data,
+        provider._yfinance,
         "history",
         lambda symbol, limit: requested.append(limit) or calendar_bars,
     )

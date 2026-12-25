@@ -67,17 +67,13 @@ def test_final_bars_provider_wraps_every_symbol_and_keeps_name():
     assert [b.date for b in wrapped.history("MSFT")] == ["2000-01-03"]  # unregistered US symbol path
 
 
-def test_metals_provider_drops_forming_bars_on_both_paths_and_raises_when_none_left(monkeypatch):
+def test_metals_provider_drops_forming_bars_and_raises_when_none_left(monkeypatch):
     from app.market_data.metals_fx import MetalsFXProvider
     from app.market_data.yfinance_provider import YFinanceError
 
     p = MetalsFXProvider()
-    monkeypatch.setattr(p._twelve_data, "history", lambda s, limit=100: [bar("2000-01-03"), bar("2999-01-01")])
-    monkeypatch.setattr("app.market_data.metals_fx.settings.twelve_data_api_key", "k")
-    assert [b.date for b in p.history("GOLD")] == ["2000-01-03"]  # Twelve path
-    monkeypatch.setattr("app.market_data.metals_fx.settings.twelve_data_api_key", "")
     monkeypatch.setattr(p._yfinance, "history", lambda s, limit=100: [bar("2000-01-03"), bar("2999-01-01")])
-    assert [b.date for b in p.history("GOLD")] == ["2000-01-03"]  # Yahoo fallback path
+    assert [b.date for b in p.history("GOLD")] == ["2000-01-03"]  # forming bar dropped
     monkeypatch.setattr(p._yfinance, "history", lambda s, limit=100: [bar("2999-01-01")])
     import pytest
     with pytest.raises(YFinanceError):
