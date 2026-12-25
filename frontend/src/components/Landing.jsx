@@ -197,8 +197,8 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const judgeable = scored >= MIN_JUDGEABLE_SAMPLE;
 
   const stats = [
-    { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: [scored > 0 && scored < 30 ? "too few to judge accuracy yet" : "reconciled vs real closes", demoScored != null ? `the shared demo paper record has ${demoScored} scored, shown in the accuracy dashboard` : "the shared demo record count is unavailable right now"].filter(Boolean).join("; ") },
-    { label: "Pooled model hit rate", value: judgeable && overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : "too few", hint: judgeable ? "scored forecasts from real accounts, all symbols and versions" : `needs ${MIN_JUDGEABLE_SAMPLE} scored forecasts to mean anything; ${scored} so far` },
+    { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: "reconciled against realized closes; this is the shared demo account's paper record" },
+    { label: "Pooled model hit rate", value: judgeable && overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) + "%" : "too few", hint: judgeable ? "direction on the same scored forecasts, all symbols and versions; the always-up baseline is beside it" : `needs ${MIN_JUDGEABLE_SAMPLE} scored forecasts to mean anything; ${scored} so far` },
     { label: "Pooled mean absolute error", value: overall.mae != null ? Number(overall.mae).toFixed(2) : null, hint: "price units pooled across symbols; the percentage figure in the hero is the scale-free one" },
     { label: "Naive baseline hit rate", value: judgeable && overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "too few", hint: judgeable ? "always-up guess, same period" : `needs ${MIN_JUDGEABLE_SAMPLE} scored forecasts to mean anything; ${scored} so far` },
   ];
