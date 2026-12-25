@@ -523,6 +523,31 @@ class PredictionRepository:
     ) -> dict[tuple[str, date], float]:
         """Close on each record's prediction_date (persistence baseline)."""
         closes: dict[tuple[str, date], float] = {}
+        # One query for every close these records need. Asking per record made
+        # the public accuracy read scale with the record count: a few hundred
+        # scored forecasts meant a few hundred round-trips, which on a small
+        # hosted instance is tens of seconds and a read that times out before it
+        # can answer. The loop below still covers any date this query did not
+        # return, so a missing bar behaves exactly as it did before.
+        wanted = {(rec.symbol, rec.prediction_date) for rec in records}
+        if wanted:
+            closes.update(
+                {
+                    (symbol, day): float(close)
+                    for symbol, day, close in self.session.execute(
+                        select(
+                            MarketBarRecord.symbol,
+                            MarketBarRecord.date,
+                            MarketBarRecord.close,
+                        ).where(
+                            MarketBarRecord.symbol.in_({s for s, _ in wanted}),
+                            MarketBarRecord.date.in_({d for _, d in wanted}),
+                        )
+                    ).all()
+                    if close is not None and (symbol, day) in wanted
+                }
+            )
+
         for rec in records:
             key = (rec.symbol, rec.prediction_date)
             if key in closes:
