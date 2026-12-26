@@ -131,3 +131,31 @@ def test_production_never_starts_demo_bootstrap(monkeypatch):
         assert app.state.bootstrap_status == 'ready'
         assert client.get('/health/live').status_code == 200
         assert client.get('/api/v1/predictions').status_code == 401
+
+
+def test_readiness_reports_redis_not_configured_without_a_url(monkeypatch):
+    """No REDIS_URL is a valid configuration: readiness stays 200 and says so."""
+    import app.main as main
+
+    class _Connection:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def exec_driver_sql(self, *_args, **_kwargs):
+            return None
+
+    class OkEngine:
+        def connect(self):
+            return _Connection()
+
+    monkeypatch.setattr(main, 'engine', OkEngine())
+    monkeypatch.setattr(settings, 'redis_url', '')
+    app.state.bootstrap_status = 'ready'
+
+    response = TestClient(app).get('/health/ready')
+
+    assert response.status_code == 200
+    assert response.json()['checks']['redis'] == 'not configured'

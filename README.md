@@ -109,7 +109,7 @@ graph TB
 |---|---|
 | API | FastAPI, Python |
 | Data | PostgreSQL, SQLAlchemy, Alembic |
-| Cache / limits | Redis |
+| Cache / limits | Redis, or in-process when `REDIS_URL` is unset |
 | ML | scikit-learn / feature pipeline |
 | Market data | Twelve Data |
 | Frontend | React, Vite |

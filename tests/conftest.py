@@ -10,6 +10,20 @@ from app.auth.service import AuthService
 from app.db.models import Base
 
 
+@pytest.fixture(autouse=True)
+def reset_process_rate_limiters():
+    """Without a Redis URL the limiters keep their window in-process, and the
+    suite makes far more requests from one host than a real visitor would."""
+    from app.api import public_rate_limit, rate_limit_dependency
+
+    limiters = (rate_limit_dependency.rate_limiter, public_rate_limit.limiter)
+    for limiter in limiters:
+        limiter.reset()
+    yield
+    for limiter in limiters:
+        limiter.reset()
+
+
 @pytest.fixture()
 def session_factory():
     engine = create_engine(

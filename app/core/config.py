@@ -8,7 +8,8 @@ class Settings(BaseSettings):
     app_name: str = "StockSense AI"
     environment: str = "development"
     database_url: str = "postgresql+psycopg://stocksense:stocksense@localhost:5432/stocksense"
-    redis_url: str = "redis://localhost:6379/0"
+    # Empty means "no Redis": the cache and the rate limiter then run in-process.
+    redis_url: str = ""
     cache_ttl_seconds: int = 300
 
     jwt_secret: str = "change-this-in-production"
@@ -205,21 +206,25 @@ def validate_production_settings(config: Settings) -> None:
     if database_password in INSECURE_DATABASE_PASSWORDS:
         raise RuntimeError("DATABASE_URL must not use default development database credentials.")
 
-    try:
-        parsed_redis = urlsplit(config.redis_url)
-        redis_port = parsed_redis.port
-    except ValueError as exc:
-        raise RuntimeError("REDIS_URL is invalid for production.") from exc
+    # Redis is optional: without REDIS_URL the cache and the rate limiter run
+    # in-process, which is correct for a single instance. When a URL is given it
+    # still has to be a protected, non-local endpoint.
+    if (config.redis_url or "").strip():
+        try:
+            parsed_redis = urlsplit(config.redis_url)
+            redis_port = parsed_redis.port
+        except ValueError as exc:
+            raise RuntimeError("REDIS_URL is invalid for production.") from exc
 
-    if (
-        parsed_redis.scheme != "rediss"
-        or not parsed_redis.hostname
-        or parsed_redis.hostname.casefold() in LOCAL_HOSTNAMES
-        or redis_port == 0
-    ):
-        raise RuntimeError(
-            "REDIS_URL must use rediss:// with a non-local production Redis hostname."
-        )
+        if (
+            parsed_redis.scheme != "rediss"
+            or not parsed_redis.hostname
+            or parsed_redis.hostname.casefold() in LOCAL_HOSTNAMES
+            or redis_port == 0
+        ):
+            raise RuntimeError(
+                "REDIS_URL must use rediss:// with a non-local production Redis hostname."
+            )
 
 
 # Instantiate only after validate_production_settings is defined, because the

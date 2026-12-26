@@ -35,15 +35,24 @@ def _cron_jobs() -> list:
     return jobs
 
 
+def _redis_settings() -> RedisSettings:
+    """The worker queues jobs in Redis, so it needs a URL. Importing this module
+    must still work where no Redis exists: the web app does not need the worker."""
+    url = (settings.redis_url or "").strip()
+    return RedisSettings.from_dsn(url) if url else RedisSettings()
+
+
 class WorkerSettings:
     functions = [refresh_market_data, refresh_configured_markets, generate_forecast_slate]
     cron_jobs = _cron_jobs()
-    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    redis_settings = _redis_settings()
     max_jobs = 10
     job_timeout = 900
     max_tries = 3
 
 
 if __name__ == "__main__":
+    if not (settings.redis_url or "").strip():
+        raise RuntimeError("REDIS_URL is required to run the forecast worker.")
     Worker(WorkerSettings).run()
 
