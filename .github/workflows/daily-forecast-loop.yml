@@ -145,38 +145,3 @@ jobs:
             echo "::error::$FAILED symbol(s) failed this run; treat the run as failed, not as a quiet day."
             exit 1
           fi
-
-  # The landing page falls back to a saved copy while the API wakes up. That copy
-  # used to sit for weeks because nothing refreshed it, so a visitor could be shown
-  # a month-old view. This keeps it at most a day old, and the page states its age
-  # in a banner whenever it is older than two days.
-  refresh-saved-copy:
-    needs: loop
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-
-      - name: Refresh frontend/src/data/lastGood.json
-        run: python scripts/refresh_last_good.py
-
-      - name: Commit it when it changed
-        run: |
-          set -euo pipefail
-          if git diff --quiet -- frontend/src/data/lastGood.json; then
-            echo "saved copy unchanged"
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add frontend/src/data/lastGood.json
-          git commit -m "Refresh the saved copy the landing falls back to"
-          git push
