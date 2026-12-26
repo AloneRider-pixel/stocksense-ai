@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import fakeredis
-import pytest
 from redis.exceptions import RedisError
 
 from app.core.config import settings
