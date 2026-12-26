@@ -914,3 +914,18 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
 .record-lead { margin: 0; font-size: 15px; line-height: 1.55; color: #cfdcea; max-width: 72ch; }
 .record-lead strong { color: #e7eef8; }
 .record-lead a { color: #8fb8ff; }
+
+/* The dependency and cost page: one card per service, label above value. */
+.costs-list dt {
+  color: #7f93aa;
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  margin-top: 12px;
+}
+.costs-list dd {
+  margin: 3px 0 0;
+  color: #a4b5c8;
+  font-size: 13px;
+  line-height: 1.5;
+}
