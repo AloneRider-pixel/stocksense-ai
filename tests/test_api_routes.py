@@ -800,7 +800,9 @@ def test_evaluation_unevaluable_counts_are_user_scoped_and_reach_the_routes(clie
     b = client.get("/api/v1/predictions/evaluation", headers=b_headers).json()
     assert b["pending_unevaluable"] == 0 and b["pending_unevaluable_symbols"] == []
     hist = {h["symbol"]: h["unevaluable"] for h in client.get("/api/v1/predictions", headers=headers).json()}
-    assert hist == {"VOD.L": True, "DEMO": False, "AAPL": False}, hist  # supported non-NSE symbols are scored, not "unevaluable"
+    # Supported non-NSE symbols are scored, not "unevaluable"; a US listing is not
+    # part of what this product serves, so it does not appear in the list at all.
+    assert hist == {"VOD.L": True, "DEMO": False}, hist
 
 
 
@@ -985,3 +987,42 @@ def test_latest_predictions_mark_which_rows_are_current_slate(client, session_fa
     assert rows["CURRENT"]["basis_age_days"] == 0
     assert rows["LEFTOVER"]["in_current_slate"] is False
     assert rows["LEFTOVER"]["basis_age_days"] == 16
+
+
+def test_public_latest_predictions_leaves_out_us_symbols(
+    client, fresh_latest_cache, session_factory
+):
+    """The product forecasts NSE equities. A US row from before the universe was
+    demoted must not sit in the public list next to NSE names."""
+    from datetime import date
+
+    from app.db.repository import PredictionRepository
+
+    session = session_factory()
+    predictions = PredictionRepository(session)
+    predictions.add(
+        user_id=None,
+        symbol="RELIANCE",
+        prediction_date=date(2026, 1, 2),
+        predicted_close=1200,
+        expected_change_pct=1,
+        model="test-model",
+        cached=False,
+    )
+    predictions.add(
+        user_id=None,
+        symbol="MSFT",
+        prediction_date=date(2026, 1, 2),
+        predicted_close=400,
+        expected_change_pct=1,
+        model="test-model",
+        cached=False,
+    )
+    session.close()
+
+    response = client.get("/api/v1/public/predictions/latest")
+
+    assert response.status_code == 200
+    symbols = [row["symbol"] for row in response.json()["predictions"]]
+    assert "RELIANCE" in symbols
+    assert "MSFT" not in symbols
