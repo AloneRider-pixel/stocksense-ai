@@ -50,6 +50,10 @@ class RateLimiter:
         except RedisError:
             return True, limit
 
+    def reset(self) -> None:
+        """Drop the in-process window. Tests use this; Redis keys expire on their own."""
+        self._memory.clear()
+
     def retry_after(self) -> int:
         window = settings.rate_limit_window_seconds
         now = int(time.time())
