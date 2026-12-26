@@ -5,8 +5,10 @@ import Landing from "./components/Landing";
 import AuthScreen from "./components/AuthScreen";
 import Dashboard from "./components/Dashboard";
 import PublicRecord from "./components/PublicRecord";
+import Costs from "./components/Costs";
 
 const PUBLIC_RECORD_HASH = "#accuracy-record";
+const COSTS_HASH = "#costs";
 
 export default function App() {
   const [view, setView] = useState("landing");
@@ -14,6 +16,9 @@ export default function App() {
   // lands on the dashboard rather than on a sign-in it does not need.
   const [publicRecord, setPublicRecord] = useState(
     () => typeof window !== "undefined" && window.location.hash === PUBLIC_RECORD_HASH,
+  );
+  const [costsPage, setCostsPage] = useState(
+    () => typeof window !== "undefined" && window.location.hash === COSTS_HASH,
   );
   const [authMode, setAuthMode] = useState("login");
   const [user, setUser] = useState(null);
@@ -66,7 +71,10 @@ export default function App() {
   }, [bootAttempt]);
 
   useEffect(() => {
-    const onHash = () => setPublicRecord(window.location.hash === PUBLIC_RECORD_HASH);
+    const onHash = () => {
+      setPublicRecord(window.location.hash === PUBLIC_RECORD_HASH);
+      setCostsPage(window.location.hash === COSTS_HASH);
+    };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
@@ -125,6 +133,10 @@ export default function App() {
 
   // The record page needs no account, so it answers before any session check.
   if (publicRecord) {
+    if (costsPage) {
+      return <Costs />;
+    }
+
     return <PublicRecord />;
   }
 
