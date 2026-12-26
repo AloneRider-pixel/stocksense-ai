@@ -131,12 +131,13 @@ export default function App() {
     setView("landing");
   }
 
-  // The record page needs no account, so it answers before any session check.
-  if (publicRecord) {
-    if (costsPage) {
-      return <Costs />;
-    }
+  // The record page and the costs page need no account, so they answer before
+  // any session check. Each is its own address, so a shared link lands on it.
+  if (costsPage) {
+    return <Costs />;
+  }
 
+  if (publicRecord) {
     return <PublicRecord />;
   }
 
