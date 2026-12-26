@@ -104,6 +104,19 @@ def test_production_rejects_unencrypted_or_local_redis(redis_url: str) -> None:
         production_settings(redis_url=redis_url)
 
 
+def test_production_accepts_no_redis_url() -> None:
+    """Redis is optional: an instance with no REDIS_URL runs the cache and the
+    rate limiter in-process and must still start."""
+    settings = production_settings(redis_url="")
+
+    assert settings.environment == "production"
+    assert settings.redis_url == ""
+
+
+def test_production_accepts_an_empty_redis_url_with_whitespace() -> None:
+    assert production_settings(redis_url="  ").redis_url == "  "
+
+
 @pytest.mark.parametrize("alias", ["prod", "PROD", " live ", "prd", "release"])
 def test_near_miss_production_names_are_refused_not_treated_as_development(alias: str) -> None:
     with pytest.raises(Exception, match="not exactly 'production'"):
