@@ -49,12 +49,12 @@ At minimum, explicitly configure the following for both API and worker:
 - `ENVIRONMENT=production`
 - `JWT_SECRET`: random secret, at least 32 characters, held in a secret manager
 - `DATABASE_URL`: PostgreSQL URL with explicit non-local host, database, user, and strong password (URL-encode reserved characters)
-- `REDIS_URL`: TLS-enabled `rediss://` URL with a non-local production endpoint
+- `REDIS_URL` (optional): TLS-enabled `rediss://` URL with a non-local production endpoint. Leave it unset and the cache and rate limiter run in-process, which is correct for a single instance; set it again before running more than one
 - `ALLOWED_HOSTS`: comma-separated exact hostnames; wildcards and local service names are rejected
 - `CORS_ORIGINS`: comma-separated HTTPS origins; localhost, HTTP origins, paths, and wildcards are rejected
 - `TWELVE_DATA_API_KEY`: secret-manager value if using Twelve Data
 
-Application startup fails closed when production JWT, database, Redis, host, or CORS settings contain development defaults or invalid values. Configure the same required settings for the background worker because it loads the same settings model.
+Application startup fails closed when production JWT, database, host, or CORS settings contain development defaults or invalid values, and a `REDIS_URL` that is given must be TLS-enabled and non-local. Configure the same required settings for the background worker because it loads the same settings model.
 
 ## Intended runtime
 
