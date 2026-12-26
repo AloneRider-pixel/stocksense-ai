@@ -6,7 +6,12 @@
 [![Docker image](https://github.com/AloneRider-pixel/stocksense-ai/actions/workflows/docker.yml/badge.svg)](https://github.com/AloneRider-pixel/stocksense-ai/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Live demo:** [stocksense-ai-demo.onrender.com](https://stocksense-ai-demo.onrender.com) (one-click demo sign-in, no account setup)
+## Start here
+
+1. **[Live demo](https://stocksense-ai-demo.onrender.com)** - one click signs you into the shared demo account. Free-tier hosting sleeps when idle, so the first load can take a few minutes.
+2. **Track record** on the landing page - every stored forecast scored against the real close as it arrives, next to last-close persistence and the NIFTY 50 over the same windows.
+3. **[docs/api.md](docs/api.md)** for the endpoint guide with real examples, and **[docs/graphql.md](docs/graphql.md)** for the read-only GraphQL endpoint.
+4. **Run it yourself:** `docker compose up --build`, then `make test` - 446 test functions; CI runs the suite against PostgreSQL and enforces at least 85% coverage.
 
 StockSense AI is an India-first model-evaluation sandbox: it displays market history for the NIFTY 50 universe (NSE equities), precious metals and INR currency pairs. Supported NSE-equity forecasts are stored and scored against observed closes. Gold, silver and FX predictions remain unsupported when source volume is zero; the app reports that limit rather than inventing volume.
 The point is not the model; it is the evaluation discipline: measured error is always reported next to naive baselines (last-close persistence) and the NIFTY 50 index over the same windows, and nothing is deleted or restated.
