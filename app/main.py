@@ -197,12 +197,18 @@ def readiness(request: Request):
         checks["database"] = "unavailable"
         overall = False
 
-    try:
-        PredictionCache().client.ping()
-        checks["redis"] = "ok"
-    except Exception:
-        checks["redis"] = "unavailable"
-        overall = False
+    cache = PredictionCache()
+    if cache.client is None:
+        # No Redis configured: the cache and the rate limiter run in-process, so
+        # there is nothing to reach and nothing to degrade the service over.
+        checks["redis"] = "not configured"
+    else:
+        try:
+            cache.client.ping()
+            checks["redis"] = "ok"
+        except Exception:
+            checks["redis"] = "unavailable"
+            overall = False
 
     return JSONResponse(status_code=200 if overall else 503, content={
         "status": "ready" if overall else "degraded",
