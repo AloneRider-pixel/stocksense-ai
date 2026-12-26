@@ -182,6 +182,12 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
 
   const showingSaved = !live && saved != null && overview === saved.overview;
   const savedOn = saved ? String(saved.saved_at).slice(0, 10) : "";
+  // A saved copy is a fallback, not a substitute for live data. Past two days it
+  // is old enough that showing it quietly would read as today's view, so the age
+  // goes above the figures in a banner that cannot be mistaken for a footnote.
+  const savedAgeDays = saved ? Math.floor((Date.now() - Date.parse(saved.saved_at)) / 86400000) : null;
+  const savedIsStale = showingSaved && savedAgeDays != null && savedAgeDays >= 2;
+  const savedAgeLabel = savedAgeDays == null ? "" : savedAgeDays === 1 ? "1 day old" : `${savedAgeDays} days old`;
   const predictions = latest?.predictions || [];
   const fallbackSymbols = overview?.symbols || [];
   // The page's claim is the shared demo account's paper record: it is the one
@@ -228,7 +234,14 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           realized closes are available.
         </p>
         <div className="hero-evidence">
-          {showingSaved && (
+          {savedIsStale && (
+            <p className="stale-banner" role="alert" data-testid="stale-saved-copy">
+              <strong>These figures are not the current view.</strong> They come from a saved copy
+              taken on {savedOn}, {savedAgeLabel}, because the live server has not answered. Treat
+              every number below as history, not as today.
+            </p>
+          )}
+          {showingSaved && !savedIsStale && (
             <p className="warmup-note" role="status">Saved copy from {savedOn} - not live figures</p>
           )}
           <div className="hero-evidence-figures">
@@ -275,7 +288,10 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           </p>
         )}
         {!warming && showingSaved && loaded && (
-          <p className="warmup-note" role="status">Live data could not be loaded. Showing a saved copy from {savedOn}.</p>
+          <p className={savedIsStale ? "stale-banner" : "warmup-note"} role={savedIsStale ? "alert" : "status"}>
+            Live data could not be loaded. Showing a saved copy from {savedOn}
+            {savedIsStale ? ` - ${savedAgeLabel}, so this is not the current view.` : "."}
+          </p>
         )}
 
         <div className="ticker-strip">
@@ -334,7 +350,9 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         <h2>Stored results, with limits.</h2>
         {!accuracyLive && (
           <p className="warmup-note" role="status" data-testid="accuracy-saved-copy">
-            {savedOn ? `Saved copy from ${savedOn} - not live figures` : "Waiting for the live record"}
+            {savedOn
+              ? `Saved copy from ${savedOn}${savedIsStale ? ` - ${savedAgeLabel}, not the current view` : " - not live figures"}`
+              : "Waiting for the live record"}
           </p>
         )}
           <p className="muted">Historical figures can include older inference versions and pooled all-symbol statistics. They are not per-symbol accuracy evidence, separate validation of corrected latest-bar-v1 inference, or a measure of future returns.</p>
