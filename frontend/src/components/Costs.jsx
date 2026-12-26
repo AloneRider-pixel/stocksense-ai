@@ -76,7 +76,7 @@ export default function Costs() {
       </header>
       <main>
         <p className="eyebrow">What it runs on</p>
-        <h1>What this app runs on, and what each ceiling costs.</h1>
+        <h1>What this app runs on, and what it costs.</h1>
         <p className="muted public-record-lede">
           The bill today is zero, and that is a choice rather than a boast: every piece below is on a
           free tier with a stated ceiling. This page names each ceiling, what breaks when it is
