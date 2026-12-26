@@ -24,7 +24,12 @@ from app.db.models import MarketBarRecord
 from app.db.database import get_session
 from app.db.repository import MarketDataRepository, finality_metadata, PredictionRepository, WatchlistRepository
 from app.market_data.factory import get_provider_for_symbol
-from app.market_data.symbols import describe_symbol, has_unsupported_exchange_suffix, normalize_symbol
+from app.market_data.symbols import (
+    describe_symbol,
+    has_unsupported_exchange_suffix,
+    lookup_symbol,
+    normalize_symbol,
+)
 from app.market_data.yfinance_provider import YFinanceError
 from app.services.indicators import compute_indicators
 from app.services.screener import screen_universe
@@ -430,6 +435,7 @@ def public_latest_predictions() -> dict[str, object]:
     # forecast for the next session; a row older than it is a leftover the daily
     # slate no longer covers, and a reader has to be able to tell the two apart
     # without knowing what a slate is.
+    latest = [record for record in latest if not _is_us_listing(record.symbol)]
     slate_date = max((record.prediction_date for record in latest), default=None)
 
     payload = {
@@ -542,6 +548,18 @@ def backtest_symbol(
             "indicate future results. Do not trade on this."
         ),
     }
+
+
+def _is_us_listing(symbol: str) -> bool:
+    """True for a US-exchange symbol.
+
+    This product forecasts NSE equities. A handful of US mega-caps stay
+    registered for comparison and older rows exist from before the universe was
+    demoted, but they are not part of what the app serves, so they are kept out
+    of the prediction lists rather than shown next to NSE names.
+    """
+    info = lookup_symbol(symbol)
+    return info is not None and info.exchange == "US"
 
 
 def _ingest_symbol(symbol: str, limit: int) -> dict[str, int | str]:
@@ -831,6 +849,7 @@ def prediction_history(
             symbol=(normalize_symbol(symbol) or None) if symbol else None,
             limit=limit,
         )
+        records = [record for record in records if not _is_us_listing(record.symbol)]
         baseline = repository.baseline_closes_for(records)
         items = []
         for record in records:

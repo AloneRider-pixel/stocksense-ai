@@ -929,3 +929,16 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
   font-size: 13px;
   line-height: 1.5;
 }
+
+/* A saved copy that has gone old is the one thing a visitor must not miss. */
+.stale-banner {
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #b4472f;
+  background: #2a1310;
+  color: #ffd9cf;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.stale-banner strong { color: #ffb4a0; }
