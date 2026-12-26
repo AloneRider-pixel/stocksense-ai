@@ -447,6 +447,10 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         <div className="stack-row">
           {STACK.map((s) => <span className="stack-badge" key={s}>{s}</span>)}
         </div>
+        <p className="muted">
+          Every piece above runs on a free tier. <a href="#costs">What each ceiling is, what breaks at
+          it, and what the next tier costs</a> is on one page, kept current as limits move.
+        </p>
       </section>
 
       <section className="section landing-final">
