@@ -591,19 +591,10 @@ class PredictionRepository:
 
         records, _ = _collapse_scored_repeats(records)
 
-        baseline_closes: dict[tuple[str, date], float] = {}
-        for rec in records:
-            key = (rec.symbol, rec.prediction_date)
-            if key in baseline_closes:
-                continue
-            close = self.session.scalar(
-                select(MarketBarRecord.close).where(
-                    MarketBarRecord.symbol == rec.symbol,
-                    MarketBarRecord.date == rec.prediction_date,
-                )
-            )
-            if close is not None:
-                baseline_closes[key] = float(close)
+        # One query for every close these records need, not one per record: the demo
+        # scope carries ~110 scored forecasts over dozens of symbol/date pairs, and a
+        # round-trip each was most of a 20-second public read that the edge answers 502.
+        baseline_closes = self.baseline_closes_for(records)
 
         grouped: dict[str, list[PredictionRecord]] = {}
         for rec in records:
