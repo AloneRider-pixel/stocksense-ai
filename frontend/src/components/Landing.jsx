@@ -110,6 +110,11 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // Null until the live demo-scope read answers: a saved copy's attribution is
   // a different day's record, and showing it under a live banner is a lie.
   const [demoOverall, setDemoOverall] = useState(null);
+  // The demo record is the page's claim, but it is a separate read that can take
+  // seconds on a cold instance. Until it settles, the signed-in scope's numbers
+  // must not stand in for it: a visitor would see "2 scored" at the top and the
+  // demo record further down, which reads as two different products.
+  const [demoPending, setDemoPending] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const [warming, setWarming] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -131,14 +136,20 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
     // the next. Retrying them keeps a single miss from leaving a card empty for
     // the whole visit, which is how the demo count went missing while the API
     // was answering it.
-    const loadWithRetry = (path, apply, tries = 6) => {
+    const loadWithRetry = (path, apply, tries = 6, onSettled) => {
       api(path)
         .then((data) => {
-          if (!cancelled) apply(data);
+          if (cancelled) return;
+          apply(data);
+          if (onSettled) onSettled();
         })
         .catch(() => {
-          if (cancelled || tries <= 1) return;
-          const timer = setTimeout(() => loadWithRetry(path, apply, tries - 1), 10000);
+          if (cancelled) return;
+          if (tries <= 1) {
+            if (onSettled) onSettled();
+            return;
+          }
+          const timer = setTimeout(() => loadWithRetry(path, apply, tries - 1, onSettled), 10000);
           followUpTimers.current.push(timer);
         });
     };
@@ -155,7 +166,12 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           writeSaved({ overview: data });
           finish();
           loadWithRetry("/public/accuracy", (d) => { setAccuracy(d); setAccuracyLive(true); if (d?.scope === "real") writeSaved({ accuracy: d }); });
-          loadWithRetry("/public/accuracy?scope=demo", (d) => setDemoOverall(d?.overall || null));
+          loadWithRetry(
+            "/public/accuracy?scope=demo",
+            (d) => setDemoOverall(d?.overall || null),
+            6,
+            () => setDemoPending(false),
+          );
           loadWithRetry("/public/predictions/latest", (d) => { setLatest(d); writeSaved({ latest: d }); });
         })
         .catch((err) => {
@@ -201,6 +217,11 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const demoScored = demoOverall?.evaluated_predictions || null;
   const demoJudgeable = demoScored != null && demoScored >= MIN_JUDGEABLE_SAMPLE;
   const judgeable = scored >= MIN_JUDGEABLE_SAMPLE;
+  const showDemoRecord = (demoOverall?.evaluated_predictions || 0) > 0;
+  // Pending, and with no demo figure yet: show placeholders rather than the
+  // signed-in scope's couple of forecasts.
+  const heroPending = demoPending && !showDemoRecord;
+  const signedInScored = signedIn.evaluated_predictions || 0;
 
   const stats = [
     { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: "reconciled against realized closes; this is the shared demo account's paper record" },
@@ -244,11 +265,18 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           {showingSaved && !savedIsStale && (
             <p className="warmup-note" role="status">Saved copy from {savedOn} - not live figures</p>
           )}
-          <div className="hero-evidence-figures">
-            <div><strong>{scored > 0 ? scored : "—"}</strong><span>forecasts scored</span></div>
-            <div><strong>{overall.mape_pct != null ? Number(overall.mape_pct).toFixed(2) + "%" : "—"}</strong><span>average miss (percentage, scale-free)</span></div>
-            <div><strong>{overall.baseline_mape_pct != null ? Number(overall.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><span>last-close persistence, same set</span></div>
-            <div><strong>{overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"}</strong><span>smaller miss than persistence</span></div>
+          <div className="hero-evidence-figures" data-testid="hero-record">
+            <div>
+              <strong>{heroPending ? "—" : scored > 0 ? scored : "—"}</strong>
+              <span>
+                {heroPending
+                  ? "loading the shared demo account's record"
+                  : `forecasts scored${showDemoRecord ? " · shared demo account" : ""}`}
+              </span>
+            </div>
+            <div><strong>{!heroPending && overall.mape_pct != null ? Number(overall.mape_pct).toFixed(2) + "%" : "—"}</strong><span>average miss (percentage, scale-free)</span></div>
+            <div><strong>{!heroPending && overall.baseline_mape_pct != null ? Number(overall.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><span>last-close persistence, same set</span></div>
+            <div><strong>{!heroPending && overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"}</strong><span>smaller miss than persistence</span></div>
           </div>
           <p className="hero-evidence-secondary">
             {scored > 0 && !judgeable
@@ -257,6 +285,11 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
               ? `Direction, shown for completeness: ${Number(overall.directional_accuracy_pct).toFixed(1)}% model vs ${overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"} always-up over the same ${scored} - ${overall.directional_accuracy_pct === overall.baseline_directional_accuracy_pct ? "a tie, so direction alone is no evidence of skill here" : overall.baseline_directional_accuracy_pct != null && overall.directional_accuracy_pct < overall.baseline_directional_accuracy_pct ? "behind the always-up baseline, so the model loses to a coin-flip rule and direction is no evidence of skill here" : "not a like-for-like skill claim on its own"}.`
               : "Direction has no scored forecasts to compare yet."}
           </p>
+          {showDemoRecord && signedInScored > 0 && (
+            <p className="hero-evidence-secondary" data-testid="signed-in-scope">
+              {signedInScored} scored on signed-in accounts, shown separately below.
+            </p>
+          )}
           <p className="hero-evidence-rule">
             {scored > 0
               ? `Forward-only: each forecast is stored before its outcome exists, then scored against the realized close. Only ${scored} forecast${scored === 1 ? " has" : "s have"} been scored so far${scored < 30 ? " - too few to judge accuracy yet" : ""}.`
