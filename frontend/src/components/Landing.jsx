@@ -197,6 +197,10 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // is named where it belongs.
   const signedIn = accuracy?.overall || {};
   const overall = (demoOverall?.evaluated_predictions || 0) > 0 ? demoOverall : signedIn;
+  // Which record the figures below are: the shared demo account's paper record when it has
+  // any scored forecasts, otherwise the signed-in account's own. The page must say which.
+  const usesDemoRecord = (demoOverall?.evaluated_predictions || 0) > 0;
+  const recordSource = usesDemoRecord ? "shared demo account" : "your account";
   const scored = overall.evaluated_predictions || 0;
   const demoScored = demoOverall?.evaluated_predictions || null;
   const demoJudgeable = demoScored != null && demoScored >= MIN_JUDGEABLE_SAMPLE;
@@ -245,11 +249,16 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
             <p className="warmup-note" role="status">Saved copy from {savedOn} - not live figures</p>
           )}
           <div className="hero-evidence-figures">
-            <div><strong>{scored > 0 ? scored : "—"}</strong><span>forecasts scored</span></div>
+            <div><strong>{scored > 0 ? scored : "—"}</strong><span>forecasts scored, {recordSource}</span></div>
             <div><strong>{overall.mape_pct != null ? Number(overall.mape_pct).toFixed(2) + "%" : "—"}</strong><span>average miss (percentage, scale-free)</span></div>
             <div><strong>{overall.baseline_mape_pct != null ? Number(overall.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><span>last-close persistence, same set</span></div>
             <div><strong>{overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"}</strong><span>smaller miss than persistence</span></div>
           </div>
+          <p className="hero-evidence-source" data-testid="record-source-line">
+            {usesDemoRecord
+              ? "These are the shared demo account's forecasts, not other users'. Your own scored record appears once you sign in."
+              : "These are your own account's scored forecasts."}
+          </p>
           <p className="hero-evidence-secondary">
             {scored > 0 && !judgeable
               ? `Direction is not shown on ${scored} scored forecast${scored === 1 ? "" : "s"}: a hit rate needs ${MIN_JUDGEABLE_SAMPLE} before it means anything.`
@@ -346,7 +355,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
       </header>
 
       <section className="section" id="proof">
-        <p className="eyebrow">LIVE TRACK RECORD</p>
+        <p className="eyebrow">LIVE TRACK RECORD, {recordSource.toUpperCase()}</p>
         <h2>Stored results, with limits.</h2>
         {!accuracyLive && (
           <p className="warmup-note" role="status" data-testid="accuracy-saved-copy">
@@ -432,7 +441,9 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
               </tbody>
             </table>
             <p className="accuracy-note">
-              Live track record since {overall.first_prediction_date}, not a backtest. Sample
+              {usesDemoRecord
+                ? `The shared demo account's paper record since ${overall.first_prediction_date}: a demo backtest, not the product's accuracy.`
+                : `Your account's scored record since ${overall.first_prediction_date}: forecasts stored before their outcome existed, then scored.`} Sample
               sizes are small by design and shown on purpose. Research and engineering project.
               Not investment advice. Not a SEBI-registered research analyst or investment
               adviser. Past model performance does not indicate future results. Do not trade
