@@ -110,6 +110,11 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // Null until the live demo-scope read answers: a saved copy's attribution is
   // a different day's record, and showing it under a live banner is a lie.
   const [demoOverall, setDemoOverall] = useState(null);
+  // The demo record is a separate read that can take seconds on a cold instance.
+  // Until it settles the hero must not present the signed-in account's couple of
+  // forecasts as the page's record: a visitor would read "2 scored, your account"
+  // at the top and the demo record below, which looks like two different products.
+  const [demoPending, setDemoPending] = useState(true);
   const [showAll, setShowAll] = useState(false);
   const [warming, setWarming] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -131,14 +136,20 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
     // the next. Retrying them keeps a single miss from leaving a card empty for
     // the whole visit, which is how the demo count went missing while the API
     // was answering it.
-    const loadWithRetry = (path, apply, tries = 6) => {
+    const loadWithRetry = (path, apply, tries = 6, onSettled) => {
       api(path)
         .then((data) => {
-          if (!cancelled) apply(data);
+          if (cancelled) return;
+          apply(data);
+          if (onSettled) onSettled();
         })
         .catch(() => {
-          if (cancelled || tries <= 1) return;
-          const timer = setTimeout(() => loadWithRetry(path, apply, tries - 1), 10000);
+          if (cancelled) return;
+          if (tries <= 1) {
+            if (onSettled) onSettled();
+            return;
+          }
+          const timer = setTimeout(() => loadWithRetry(path, apply, tries - 1, onSettled), 10000);
           followUpTimers.current.push(timer);
         });
     };
@@ -155,7 +166,12 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           writeSaved({ overview: data });
           finish();
           loadWithRetry("/public/accuracy", (d) => { setAccuracy(d); setAccuracyLive(true); if (d?.scope === "real") writeSaved({ accuracy: d }); });
-          loadWithRetry("/public/accuracy?scope=demo", (d) => setDemoOverall(d?.overall || null));
+          loadWithRetry(
+            "/public/accuracy?scope=demo",
+            (d) => setDemoOverall(d?.overall || null),
+            6,
+            () => setDemoPending(false),
+          );
           loadWithRetry("/public/predictions/latest", (d) => { setLatest(d); writeSaved({ latest: d }); });
         })
         .catch((err) => {
@@ -201,6 +217,9 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // any scored forecasts, otherwise the signed-in account's own. The page must say which.
   const usesDemoRecord = (demoOverall?.evaluated_predictions || 0) > 0;
   const recordSource = usesDemoRecord ? "shared demo account" : "your account";
+  // Pending with no demo figure yet: show dashes and say what is loading, rather
+  // than labelling the signed-in scope as the page's record.
+  const heroPending = demoPending && !usesDemoRecord;
   const scored = overall.evaluated_predictions || 0;
   const demoScored = demoOverall?.evaluated_predictions || null;
   const demoJudgeable = demoScored != null && demoScored >= MIN_JUDGEABLE_SAMPLE;
@@ -249,10 +268,13 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
             <p className="warmup-note" role="status">Saved copy from {savedOn} - not live figures</p>
           )}
           <div className="hero-evidence-figures">
-            <div><strong>{scored > 0 ? scored : "—"}</strong><span>forecasts scored, {recordSource}</span></div>
-            <div><strong>{overall.mape_pct != null ? Number(overall.mape_pct).toFixed(2) + "%" : "—"}</strong><span>average miss (percentage, scale-free)</span></div>
-            <div><strong>{overall.baseline_mape_pct != null ? Number(overall.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><span>last-close persistence, same set</span></div>
-            <div><strong>{overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"}</strong><span>smaller miss than persistence</span></div>
+            <div>
+              <strong>{heroPending ? "—" : scored > 0 ? scored : "—"}</strong>
+              <span>{heroPending ? "loading the shared demo account's record" : `forecasts scored, ${recordSource}`}</span>
+            </div>
+            <div><strong>{!heroPending && overall.mape_pct != null ? Number(overall.mape_pct).toFixed(2) + "%" : "—"}</strong><span>average miss (percentage, scale-free)</span></div>
+            <div><strong>{!heroPending && overall.baseline_mape_pct != null ? Number(overall.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><span>last-close persistence, same set</span></div>
+            <div><strong>{!heroPending && overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"}</strong><span>smaller miss than persistence</span></div>
           </div>
           <p className="hero-evidence-source" data-testid="record-source-line">
             {usesDemoRecord
