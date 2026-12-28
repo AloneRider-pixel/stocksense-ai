@@ -36,6 +36,10 @@ Commands: `pytest -q --cov=app --ignore=tests/test_startup_timing_study.py`
   on 2026-12-28 reads 454, and reads 444 on the 25 December tree, so the two methods differ by two
   and the README's count stays the record until someone recounts deliberately.
 - `tests/test_startup_timing_study.py` is a slow timing study and is excluded from these runs.
+- No 2026-12-28 measurement is recorded here: the pinned dependencies in `requirements.txt` (fastapi
+  0.168.3 among them) are not installable in the environment this edit was prepared in, so the figures
+  above are the 18 and 20 December runs and are dated as such. The pins were left alone rather than
+  relaxed to make a number measurable.
 
 Added tests cover the Twelve Data provider (retries, error payloads, parsing), the market-data CLI,
 the training loader, and model training artifacts end to end (`app/market_data/twelve_data.py` 44% to 100%,
