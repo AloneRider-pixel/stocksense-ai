@@ -24,10 +24,18 @@ tail latency is mostly queueing. Run it on your own hardware for your own number
 
 Commands: `pytest -q --cov=app --ignore=tests/test_startup_timing_study.py`
 
-- 403 passed, 23 skipped (PostgreSQL-gated), 0 failed.
-- Line coverage 88% of 3,707 statements (PostgreSQL-gated paths not exercised locally).
-- Before this change, same method: 386 passed, 23 skipped, 86%.
-- `tests/test_startup_timing_study.py` is a slow timing study and is excluded from this run.
+- 2026-12-18 run on `14c6be9`, before the schema-gate and CLI test modules landed: 403 passed,
+  23 skipped (PostgreSQL-gated), 0 failed, 88% of 3,707 statements.
+- Current local run, 2026-12-20 on Python 3.12.16: 492 passed, 25 skipped (PostgreSQL-gated),
+  0 failed in 27.1 seconds, 90% of 4,321 statements (444 missed). The same run is recorded in the
+  README under [Verified results](../README.md#verified-results); these two places are meant to agree.
+- CI provisions PostgreSQL, runs the gated tests and enforces at least 85% coverage; the coverage
+  badge is published from that run.
+- The suite has grown since the run above: 446 test functions across 64 test files (counted
+  2026-12-25, the count of record in the README). A plain `grep -c 'def test_'` over the same tree
+  on 2026-12-28 reads 454, and reads 444 on the 25 December tree, so the two methods differ by two
+  and the README's count stays the record until someone recounts deliberately.
+- `tests/test_startup_timing_study.py` is a slow timing study and is excluded from these runs.
 
 Added tests cover the Twelve Data provider (retries, error payloads, parsing), the market-data CLI,
 the training loader, and model training artifacts end to end (`app/market_data/twelve_data.py` 44% to 100%,
