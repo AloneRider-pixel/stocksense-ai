@@ -212,12 +212,29 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // 86 - a skimmer reads the cards, so the record leads and the signed-in scope
   // is named where it belongs.
   const signedIn = accuracy?.overall || {};
-  const overall = (demoOverall?.evaluated_predictions || 0) > 0 ? demoOverall : signedIn;
+  // The saved copy carries the demo scope as well, so the hero can show the demo
+  // account's own record in the minute a cold instance takes to answer, instead of
+  // a row of dashes. Wherever it is used it is named as a saved copy with its date,
+  // and the live read replaces it the moment it arrives.
+  const savedDemo = (saved && saved.demo_accuracy && saved.demo_accuracy.overall) || null;
+  const savedDemoHasFigures = (savedDemo?.evaluated_predictions || 0) > 0;
+  const demoOverallShown =
+    (demoOverall?.evaluated_predictions || 0) > 0
+      ? demoOverall
+      : demoPending && savedDemoHasFigures
+        ? savedDemo
+        : null;
+  const demoFromSaved = demoOverallShown != null && demoOverallShown === savedDemo;
   // Which record the figures below are: the shared demo account's paper record when it has
   // any scored forecasts, otherwise the signed-in account's own. The page must say which.
-  const usesDemoRecord = (demoOverall?.evaluated_predictions || 0) > 0;
-  const recordSource = usesDemoRecord ? "shared demo account" : "your account";
-  // Pending with no demo figure yet: show dashes and say what is loading, rather
+  const overall = demoOverallShown || signedIn;
+  const usesDemoRecord = demoOverallShown != null;
+  const recordSource = usesDemoRecord
+    ? demoFromSaved
+      ? `shared demo account, saved copy from ${savedOn}`
+      : "shared demo account"
+    : "your account";
+  // Pending with no demo figure at all: show dashes and say what is loading, rather
   // than labelling the signed-in scope as the page's record.
   const heroPending = demoPending && !usesDemoRecord;
   const scored = overall.evaluated_predictions || 0;
@@ -278,7 +295,9 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           </div>
           <p className="hero-evidence-source" data-testid="record-source-line">
             {usesDemoRecord
-              ? "These are the shared demo account's forecasts, not other users'. Your own scored record appears once you sign in."
+              ? demoFromSaved
+                ? `These are the shared demo account's forecasts from a saved copy taken on ${savedOn}. The live figure replaces it as soon as the server answers.`
+                : "These are the shared demo account's forecasts, not other users'. Your own scored record appears once you sign in."
               : "These are your own account's scored forecasts."}
           </p>
           <p className="hero-evidence-secondary">

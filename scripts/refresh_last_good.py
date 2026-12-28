@@ -20,6 +20,10 @@ TARGET = Path(__file__).resolve().parent.parent / "frontend" / "src" / "data" / 
 ENDPOINTS = {
     "overview": "/api/v1/public/market-overview",
     "accuracy": "/api/v1/public/accuracy?scope=real",
+    # The landing hero leads with the shared demo account's record, so the saved
+    # copy has to carry that scope too; otherwise the hero has nothing to show
+    # while a cold instance is still answering and sits on dashes.
+    "demo_accuracy": "/api/v1/public/accuracy?scope=demo",
     "latest": "/api/v1/public/predictions/latest",
 }
 
@@ -46,6 +50,9 @@ def main() -> int:
 
     if (payload["accuracy"] or {}).get("scope") != "real":
         print("refusing to save: the accuracy payload is not the real-account scope", file=sys.stderr)
+        return 1
+    if (payload["demo_accuracy"] or {}).get("scope") != "demo":
+        print("refusing to save: the demo accuracy payload is not the demo scope", file=sys.stderr)
         return 1
 
     TARGET.write_text(json.dumps(payload, separators=(",", ":"), sort_keys=False) + "\n", encoding="utf-8")
