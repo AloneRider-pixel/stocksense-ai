@@ -6,6 +6,9 @@
 [![Docker image](https://github.com/AloneRider-pixel/stocksense-ai/actions/workflows/docker.yml/badge.svg)](https://github.com/AloneRider-pixel/stocksense-ai/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
+**Status: ended.** StockSense ran from December 2025 to November 2026 and ended then. It is not
+maintained, and the demo may be unavailable or out of date.
+
 ## Start here
 
 1. **[Live demo](https://stocksense-ai-demo.onrender.com)** - one click signs you into the shared demo account. Free-tier hosting sleeps when idle, so the first load can take a few minutes.
