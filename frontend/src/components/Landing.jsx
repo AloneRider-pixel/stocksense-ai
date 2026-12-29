@@ -209,10 +209,14 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // The newest daily bar any symbol has. A price shown without its session reads as
   // today's price, so the date becomes part of the claim: when the feed stalls, the
   // page says which session it is really showing instead of looking healthy.
-  const newestBar = fallbackSymbols.reduce(
-    (latest, s) => (s?.date && (!latest || String(s.date) > latest) ? String(s.date) : latest),
-    "",
-  );
+  const barDates = fallbackSymbols.map((s) => (s?.date ? String(s.date) : "")).filter(Boolean);
+  const newestBar = barDates.reduce((latest, d) => (d > latest ? d : latest), "");
+  // The newest date is the best case, not the page's state: on 29 Dec 12 symbols had
+  // a 28 Dec bar and 43 were still on 24 Dec. Saying only "28 Dec" would overstate
+  // every symbol it does not cover, which is the same sin as showing a stale price
+  // as today's. So the count that is current is named next to the count that is not.
+  const onNewestBar = barDates.filter((d) => d === newestBar).length;
+  const behindNewestBar = barDates.length - onNewestBar;
   const newestBarLabel = newestBar
     ? new Date(newestBar + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
     : "";
@@ -285,7 +289,9 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         </p>
         <p className="warmup-note" role="status" data-testid="prices-as-of">
           {newestBar
-            ? `Prices as of ${newestBarLabel} - the newest daily bar the data provider has published.`
+            ? behindNewestBar > 0
+              ? `Prices as of ${newestBarLabel} for ${onNewestBar} of ${barDates.length} symbols; ${behindNewestBar} still on an earlier session. Newest daily bar the data provider has published.`
+              : `Prices as of ${newestBarLabel} across all ${barDates.length} symbols - the newest daily bar the data provider has published.`
             : "Price dates are loading."}
         </p>
         <div className="hero-evidence">
