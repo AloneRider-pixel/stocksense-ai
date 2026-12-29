@@ -82,53 +82,54 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+# Routes that must answer even before market data and models are ready. They read
+# stored rows, so a visitor opening the demo during a cold start sees evidence
+# instead of a 503. This is a prefix rule on purpose: an exempt list has to be
+# edited for every new public route, and the one time it was forgotten the route
+# vanished during exactly the cold start it existed to serve.
+ALWAYS_OPEN_PREFIXES: tuple[str, ...] = (
+    "/api/v1/auth/",
+    "/api/v1/health",
+    "/api/v1/data-health",
+)
+READ_ONLY_PREFIXES: tuple[str, ...] = (
+    "/api/v1/public/",
+    "/api/v1/stocks/",
+    "/api/v1/symbols",
+    "/api/v1/screener",
+    "/api/v1/predictions",
+    "/api/v1/watchlist",
+    "/api/v1/portfolio",
+    "/api/v1/wallet",
+    "/api/v1/alerts",
+)
+
+
+def serves_stored_rows(path: str, method: str) -> bool:
+    """True for routes that answer from stored rows, so a cold start can serve them.
+
+    A GET under a read-only prefix qualifies. The portfolio risk call carries its
+    holdings in a body, so it is a POST that only reads stored closes. Writes and
+    anything that needs a model stay gated until bootstrap finishes.
+    """
+    if path.startswith(ALWAYS_OPEN_PREFIXES):
+        return True
+    if method == "GET" and path.startswith(READ_ONLY_PREFIXES):
+        return True
+    return method == "POST" and path.startswith("/api/v1/portfolio")
+
+
 async def bootstrap_guard(request: Request, call_next):
     status = getattr(request.app.state, "bootstrap_status", "ready")
     path = request.url.path
-    # Read-only evidence routes serve stored rows from the database, so they
-    # answer correctly while market data and models are still warming up. A
-    # visitor opening the demo should see the track record, not a 503.
-    exempt = path.startswith("/api/v1/auth/") or path in {
-        "/api/v1/data-health",
-        "/api/v1/health",
-        "/api/v1/public/accuracy",
-        "/api/v1/public/predictions/latest",
-        # The worked portfolio example reads stored closes only, like the routes
-        # above, so a visitor landing during a cold start sees it instead of a 503.
-        "/api/v1/public/portfolio-demo",
-    }
+    exempt = path.startswith(ALWAYS_OPEN_PREFIXES)
     # While the demo bootstrap is still ingesting bars and training models, the
-    # read-only market routes answer from the rows already stored instead of
-    # failing: a cold start should show the last stored close, not an error
-    # page. They skip their own provider calls in that window (see the routes),
-    # so they do not compete with the bootstrap. Anything that needs a model
-    # (/predict, /backtest) and every write stays gated until bootstrap ends.
-    # The portfolio risk call carries the holdings in a body, so it is a POST that
-    # only reads stored closes; everything else here is a GET.
-    reads_stored_rows = request.method == "GET" or (
-        request.method == "POST" and path.startswith("/api/v1/portfolio")
-    )
-    serves_stored_rows = (
-        status == "pending"
-        and reads_stored_rows
-        and (
-            exempt
-            or path.startswith(
-                (
-                    "/api/v1/public/market-overview",
-                    "/api/v1/stocks/",
-                    "/api/v1/symbols",
-                    "/api/v1/screener",
-                    "/api/v1/predictions",
-                    "/api/v1/watchlist",
-                    "/api/v1/portfolio",
-                    "/api/v1/wallet",
-                    "/api/v1/alerts",
-                )
-            )
-        )
-    )
-    if serves_stored_rows:
+    # read-only routes answer from the rows already stored instead of failing: a
+    # cold start should show the last stored close, not an error page. They skip
+    # their own provider calls in that window (see the routes), so they do not
+    # compete with the bootstrap.
+    serves_stored_rows_now = status == "pending" and serves_stored_rows(path, request.method)
+    if serves_stored_rows_now:
         request.state.bootstrap_pending = True
         return await call_next(request)
     if status != "ready" and path.startswith("/api/v1/") and not exempt and request.method != "OPTIONS":
