@@ -239,3 +239,71 @@ def test_readiness_reports_how_long_the_start_has_been_going():
     finally:
         app.state.bootstrap_status = 'ready'
         app.state.bootstrap_started_at = None
+
+
+def test_bootstrap_cancelled_before_its_first_step_reaches_failed(monkeypatch):
+    """A task cancelled before its first step never runs the coroutine body.
+
+    No handler inside the coroutine fires in that case, so the status would sit at
+    "pending" for the life of the process. The done callback is what closes it.
+    """
+    import app.demo as demo
+    import app.main as main
+
+    entered = threading.Event()
+
+    def seed():
+        entered.set()
+
+    monkeypatch.setattr(demo, 'seed_demo_environment', seed)
+    app.state.bootstrap_status = 'pending'
+
+    async def scenario():
+        task = asyncio.create_task(main._finish_demo_bootstrap(app))
+        task.add_done_callback(lambda finished: main._bootstrap_settled(app, finished))
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        await asyncio.sleep(0)
+
+    try:
+        asyncio.run(scenario())
+        assert not entered.is_set(), 'the coroutine body must not have run'
+        assert app.state.bootstrap_status == 'failed'
+        response = TestClient(app).get('/health/ready')
+        assert response.status_code == 503
+        assert response.json()['status'] == 'unavailable'
+    finally:
+        app.state.bootstrap_status = 'ready'
+
+
+def test_a_seed_that_finishes_after_its_budget_still_opens_the_app(monkeypatch):
+    """The budget bounds the wait, not the work: a late success is good data."""
+    import app.demo as demo
+    from app.main import _finish_demo_bootstrap
+
+    release = threading.Event()
+    monkeypatch.setattr(demo, 'seed_demo_environment', lambda: release.wait(5))
+    monkeypatch.setattr(settings, 'bootstrap_timeout_seconds', 0.05)
+    app.state.bootstrap_status = 'pending'
+    app.state.bootstrap_timed_out = False
+
+    async def scenario():
+        await _finish_demo_bootstrap(app)
+        assert app.state.bootstrap_status == 'failed'
+        release.set()
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if app.state.bootstrap_status == 'ready':
+                return
+
+    try:
+        asyncio.run(scenario())
+        assert app.state.bootstrap_status == 'ready'
+        assert TestClient(app).get('/health/ready').status_code in (200, 503)
+    finally:
+        release.set()
+        app.state.bootstrap_status = 'ready'
+        app.state.bootstrap_timed_out = False
