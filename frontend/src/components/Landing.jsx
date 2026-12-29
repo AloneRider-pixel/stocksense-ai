@@ -98,6 +98,16 @@ function fmtPct(v, signed = true) {
   return (signed && v >= 0 ? "+" : "") + Number(v).toFixed(2) + "%";
 }
 
+// Dates on this page are session dates, not instants: format them without letting
+// the reader's timezone shift the day.
+const formatDay = (iso) => {
+  if (!iso) return "";
+  const parsed = new Date(String(iso).slice(0, 10) + "T12:00:00");
+  return Number.isNaN(parsed.getTime())
+    ? String(iso)
+    : parsed.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+};
+
 export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoError }) {
   const [saved] = useState(readSaved);
   const [overview, setOverview] = useState(saved ? saved.overview : null);
@@ -115,6 +125,9 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // forecasts as the page's record: a visitor would read "2 scored, your account"
   // at the top and the demo record below, which looks like two different products.
   const [demoPending, setDemoPending] = useState(true);
+  // The worked portfolio example: the risk engine's own output on a stated basket,
+  // so the first screen can show what the product measures without a signup.
+  const [demoPortfolio, setDemoPortfolio] = useState(null);
   const [showAll, setShowAll] = useState(false);
   const [warming, setWarming] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -173,6 +186,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
             () => setDemoPending(false),
           );
           loadWithRetry("/public/predictions/latest", (d) => { setLatest(d); writeSaved({ latest: d }); });
+          loadWithRetry("/public/portfolio-demo", (d) => setDemoPortfolio(d), 4);
         })
         .catch((err) => {
           if (cancelled) return;
@@ -255,6 +269,21 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const demoScored = demoOverall?.evaluated_predictions || null;
   const demoJudgeable = demoScored != null && demoScored >= MIN_JUDGEABLE_SAMPLE;
   const judgeable = scored >= MIN_JUDGEABLE_SAMPLE;
+
+  // The panel's figures, each with the window it was computed over, because a drawdown
+  // or a comparison without its window is a number nobody can check.
+  const demoRisk = demoPortfolio?.risk || {};
+  const demoConc = demoPortfolio?.concentration || {};
+  const riskWindowLabel =
+    demoRisk.window_start && demoRisk.window_end
+      ? `${formatDay(demoRisk.window_start)} to ${formatDay(demoRisk.window_end)}, ${demoRisk.sessions} sessions`
+      : "";
+  const paperLabel = demoPortfolio?.example?.label || "Example portfolio, paper only";
+  const newestPriceDate = (demoPortfolio?.holdings || [])
+    .map((h) => h.price_date)
+    .filter(Boolean)
+    .sort()
+    .pop();
 
   const stats = [
     { label: "Predictions scored", value: scored > 0 ? String(scored) : null, hint: "reconciled against realized closes; this is the shared demo account's paper record" },
@@ -415,6 +444,66 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           })()}
         </p>
       </header>
+
+      <section className="section" id="portfolio">
+        <p className="eyebrow">PORTFOLIO RISK, WORKED EXAMPLE</p>
+        <h2>What a portfolio looks like when it is measured.</h2>
+        <p className="paper-only" data-testid="paper-only-label">
+          <strong>{paperLabel}</strong> - not advice, no orders, no money.
+        </p>
+        {demoPortfolio ? (
+          <>
+            <div className="stat-grid">
+              <article className="stat-card">
+                <span>Max drawdown</span>
+                <strong>
+                  {demoRisk.max_drawdown_pct != null ? `${Number(demoRisk.max_drawdown_pct).toFixed(1)}%` : "—"}
+                </strong>
+                <small>deepest fall over {riskWindowLabel || "the window"}</small>
+              </article>
+              <article className="stat-card">
+                <span>Against NIFTY 50</span>
+                <strong>
+                  {demoRisk.excess_return_pct != null
+                    ? `${Number(demoRisk.excess_return_pct) >= 0 ? "+" : ""}${Number(demoRisk.excess_return_pct).toFixed(1)} pp`
+                    : "—"}
+                </strong>
+                <small>
+                  portfolio {demoRisk.portfolio_return_pct != null ? `${Number(demoRisk.portfolio_return_pct).toFixed(1)}%` : "—"} against
+                  NIFTY {demoRisk.index_return_pct != null ? `${Number(demoRisk.index_return_pct).toFixed(1)}%` : "—"}, same window
+                  {demoRisk.sessions ? ` (${demoRisk.sessions} sessions)` : ""}
+                </small>
+              </article>
+              <article className="stat-card">
+                <span>Top three holdings</span>
+                <strong>
+                  {demoConc.top_three_weight_pct != null ? `${Number(demoConc.top_three_weight_pct).toFixed(1)}%` : "—"}
+                </strong>
+                <small>
+                  of the basket; {demoConc.effective_holdings != null ? Number(demoConc.effective_holdings).toFixed(1) : "—"} effective
+                  holdings across {demoConc.holdings_priced ?? "—"} names
+                </small>
+              </article>
+              <article className="stat-card">
+                <span>Prices as of</span>
+                <strong>{newestPriceDate ? formatDay(newestPriceDate) : "—"}</strong>
+                <small>
+                  these eight names; {behindNewestBar} of {barDates.length} symbols on the site are still on that session
+                </small>
+              </article>
+            </div>
+            <p className="muted" data-testid="portfolio-method">
+              {demoPortfolio.example?.method ||
+                "Equal rupees into each name at its first stored close in the window, never rebalanced."}{" "}
+              {(demoPortfolio.method_notes || [])[0] || ""}
+            </p>
+          </>
+        ) : (
+          <p className="warmup-note" role="status">
+            {warming ? "Loading the worked example" : "The worked example is not available yet"}
+          </p>
+        )}
+      </section>
 
       <section className="section" id="proof">
         <p className="eyebrow">LIVE TRACK RECORD, {recordSource.toUpperCase()}</p>
