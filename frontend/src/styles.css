@@ -942,3 +942,19 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
   line-height: 1.5;
 }
 .stale-banner strong { color: #ffb4a0; }
+
+/* The paper-only label is read at the same weight as the figure it qualifies: a
+   footnote would be the one thing a visitor could miss before believing the rest. */
+.paper-only {
+  display: inline-block;
+  margin: 0 0 18px;
+  padding: 8px 14px;
+  border: 1px solid #d8a33a;
+  border-radius: 999px;
+  background: rgba(216, 163, 58, .12);
+  color: #f0c56a;
+  font-size: 15px;
+  line-height: 1.45;
+  max-width: 100%;
+}
+.paper-only strong { color: #ffd88a; letter-spacing: -.01em; }
