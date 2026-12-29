@@ -37,17 +37,66 @@ configure_logging(settings.log_level, settings.log_format)
 
 def _mark_bootstrap_started(application: FastAPI) -> None:
     application.state.bootstrap_started_at = time.monotonic()
+    application.state.bootstrap_timed_out = False
+
+
+def _set_bootstrap_failed(application: FastAPI, reason: str, *args: object) -> None:
+    application.state.bootstrap_status = "failed"
+    logging.getLogger(__name__).error(reason, *args)
+
+
+def _bootstrap_settled(application: FastAPI, task: "asyncio.Task[None]") -> None:
+    """Leave a terminal status behind even when the coroutine body never ran.
+
+    A task cancelled before its first step never enters the coroutine, so no handler
+    inside it fires and the status stays "pending" for the life of the process. This
+    runs on every completion, including that one.
+    """
+    if not task.cancelled():
+        return
+    if getattr(application.state, "bootstrap_status", None) == "pending":
+        _set_bootstrap_failed(
+            application,
+            "Demo bootstrap was cancelled before it ran; market routes remain unavailable",
+        )
+
+
+def _bootstrap_finished_after_its_budget(
+    application: FastAPI, task: "asyncio.Task[None]", started: float
+) -> None:
+    """A seed that outlives its budget but then succeeds still opens the app.
+
+    The budget bounds the wait, not the work: it stops callers waiting on a start that
+    may never finish, and it does not make the data bad. Leaving the status at "failed"
+    once the seed has finished would be an outage the app gave itself.
+    """
+    if task.cancelled() or not getattr(application.state, "bootstrap_timed_out", False):
+        return
+    logger = logging.getLogger(__name__)
+    elapsed = round(time.monotonic() - started, 1)
+    exception = task.exception()
+    if exception is not None:
+        logger.error(
+            "Demo bootstrap failed %ss after it started, after its %ss budget had passed",
+            elapsed, float(settings.bootstrap_timeout_seconds), exc_info=exception,
+        )
+        return
+    application.state.bootstrap_status = "ready"
+    logger.info(
+        "Demo bootstrap finished %ss after it started, past its %ss budget; market routes are available",
+        elapsed, float(settings.bootstrap_timeout_seconds),
+    )
 
 
 async def _finish_demo_bootstrap(application: FastAPI) -> None:
     """Run the demo seed and always leave a terminal status behind.
 
     A seed that raises, runs past its budget, or is cancelled must not leave the app
-    saying "starting" forever. A status stuck at "pending" cannot be told apart from
-    a slow start, so readiness never turns green and every scheduled caller waits out
-    its own budget against a process that will never finish. Each of those paths ends
-    at "failed", which readiness reports as "unavailable" and which the log records
-    with the reason and the elapsed time.
+    saying "starting" forever. A status stuck at "pending" cannot be told apart from a
+    slow start, so readiness never turns green and every scheduled caller waits out its
+    own budget against a process that will never finish. Each of those paths ends at
+    "failed", which readiness reports as "unavailable" and which the log records with
+    the reason and the elapsed time.
     """
     logger = logging.getLogger(__name__)
     started = getattr(application.state, "bootstrap_started_at", None)
@@ -58,25 +107,32 @@ async def _finish_demo_bootstrap(application: FastAPI) -> None:
     try:
         from app.demo import seed_demo_environment
 
-        await asyncio.wait_for(asyncio.to_thread(seed_demo_environment), timeout=budget)
+        # Shielded on purpose: the budget bounds the wait around the seed, not the seed.
+        # A timeout must stop callers waiting, not throw away work that may still finish.
+        seed_task = asyncio.create_task(asyncio.to_thread(seed_demo_environment))
+        seed_task.add_done_callback(
+            lambda task: _bootstrap_finished_after_its_budget(application, task, started)
+        )
+        await asyncio.wait_for(asyncio.shield(seed_task), timeout=budget)
     except asyncio.TimeoutError:
-        application.state.bootstrap_status = "failed"
-        logger.error(
-            "Demo bootstrap did not finish within %ss (started %ss ago); market routes "
-            "remain unavailable. The seed thread keeps running in the background.",
-            budget, round(time.monotonic() - started, 1),
+        application.state.bootstrap_timed_out = True
+        _set_bootstrap_failed(
+            application,
+            "Demo bootstrap did not finish within %ss; market routes remain unavailable "
+            "until it does, and the app opens by itself if it finishes late",
+            budget,
         )
     except asyncio.CancelledError:
-        application.state.bootstrap_status = "failed"
-        logger.error(
+        _set_bootstrap_failed(
+            application,
             "Demo bootstrap was cancelled %ss after it started, before it finished; "
             "market routes remain unavailable",
             round(time.monotonic() - started, 1),
         )
         raise
-    except BaseException:
-        application.state.bootstrap_status = "failed"
-        logger.exception(
+    except Exception:
+        _set_bootstrap_failed(
+            application,
             "Demo bootstrap failed after %ss; market routes remain unavailable",
             round(time.monotonic() - started, 1),
         )
@@ -102,6 +158,7 @@ async def lifespan(application: FastAPI):
                 application.state.bootstrap_status = "pending"
                 _mark_bootstrap_started(application)
                 task = asyncio.create_task(_finish_demo_bootstrap(application))
+                task.add_done_callback(lambda finished: _bootstrap_settled(application, finished))
         except Exception:
             application.state.bootstrap_status = "failed"
             logging.getLogger(__name__).exception("Application bootstrap failed")
@@ -110,7 +167,16 @@ async def lifespan(application: FastAPI):
     finally:
         if task is not None:
             # Do not abandon an active DB write or model artifact on shutdown.
-            await task
+            try:
+                await task
+            finally:
+                # Shutdown is not a state a caller can wait out.
+                if getattr(application.state, "bootstrap_status", None) == "pending":
+                    _set_bootstrap_failed(
+                        application,
+                        "Demo bootstrap was still running when the app shut down; "
+                        "market routes remain unavailable",
+                    )
 
 
 app = FastAPI(
