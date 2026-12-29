@@ -1,5 +1,6 @@
 import asyncio
 import threading
+import time
 
 from fastapi.testclient import TestClient
 
@@ -159,3 +160,82 @@ def test_readiness_reports_redis_not_configured_without_a_url(monkeypatch):
 
     assert response.status_code == 200
     assert response.json()['checks']['redis'] == 'not configured'
+
+
+def test_cancelled_bootstrap_reaches_failed_instead_of_pending(monkeypatch):
+    """A cancelled seed used to leave the status at "pending" for the process's life.
+
+    Nothing then distinguished a stuck start from a slow one: readiness stayed 503
+    "starting" forever and a scheduled caller could only wait out its own budget.
+    """
+    import app.demo as demo
+    from app.main import _finish_demo_bootstrap
+
+    release = threading.Event()
+    entered = threading.Event()
+
+    def blocked_seed():
+        entered.set()
+        release.wait(5)
+
+    monkeypatch.setattr(demo, 'seed_demo_environment', blocked_seed)
+    app.state.bootstrap_status = 'pending'
+
+    async def scenario():
+        task = asyncio.create_task(_finish_demo_bootstrap(app))
+        assert await asyncio.to_thread(entered.wait, 2)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+    try:
+        asyncio.run(scenario())
+        assert app.state.bootstrap_status == 'failed'
+        response = TestClient(app).get('/health/ready')
+        assert response.status_code == 503
+        assert response.json()['status'] == 'unavailable'
+    finally:
+        release.set()
+        app.state.bootstrap_status = 'ready'
+
+
+def test_bootstrap_past_its_budget_reaches_failed(monkeypatch):
+    """A seed that never returns must end at "failed", not "pending"."""
+    import app.demo as demo
+    from app.main import _finish_demo_bootstrap
+
+    release = threading.Event()
+
+    def hanging_seed():
+        release.wait(5)
+
+    monkeypatch.setattr(demo, 'seed_demo_environment', hanging_seed)
+    monkeypatch.setattr(settings, 'bootstrap_timeout_seconds', 0.05)
+    app.state.bootstrap_status = 'pending'
+    try:
+        asyncio.run(_finish_demo_bootstrap(app))
+        assert app.state.bootstrap_status == 'failed'
+        response = TestClient(app).get('/health/ready')
+        assert response.status_code == 503
+        assert response.json()['status'] == 'unavailable'
+    finally:
+        release.set()
+        app.state.bootstrap_status = 'ready'
+
+
+def test_readiness_reports_how_long_the_start_has_been_going():
+    """The 503 says how far into the start it is, so stuck can be told from slow."""
+    app.state.bootstrap_status = 'pending'
+    app.state.bootstrap_started_at = time.monotonic() - 42
+    try:
+        response = TestClient(app).get('/health/ready')
+        assert response.status_code == 503
+        body = response.json()
+        assert body['status'] == 'starting'
+        assert body['checks']['bootstrap'] == 'pending'
+        assert body['bootstrap_elapsed_seconds'] >= 42
+    finally:
+        app.state.bootstrap_status = 'ready'
+        app.state.bootstrap_started_at = None
