@@ -206,6 +206,16 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const savedAgeLabel = savedAgeDays == null ? "" : savedAgeDays === 1 ? "1 day old" : `${savedAgeDays} days old`;
   const predictions = latest?.predictions || [];
   const fallbackSymbols = overview?.symbols || [];
+  // The newest daily bar any symbol has. A price shown without its session reads as
+  // today's price, so the date becomes part of the claim: when the feed stalls, the
+  // page says which session it is really showing instead of looking healthy.
+  const newestBar = fallbackSymbols.reduce(
+    (latest, s) => (s?.date && (!latest || String(s.date) > latest) ? String(s.date) : latest),
+    "",
+  );
+  const newestBarLabel = newestBar
+    ? new Date(newestBar + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+    : "";
   // The page's claim is the shared demo account's paper record: it is the one
   // with a sample. The signed-in scope holds a couple of forecasts, and leading
   // with it made four cards say "too few" while the record right above them said
@@ -272,6 +282,11 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           require supported positive-volume inputs: zero-volume gold, silver and FX
           predictions are not supported. Stored forecasts are scored only when matching
           realized closes are available.
+        </p>
+        <p className="warmup-note" role="status" data-testid="prices-as-of">
+          {newestBar
+            ? `Prices as of ${newestBarLabel} - the newest daily bar the data provider has published.`
+            : "Price dates are loading."}
         </p>
         <div className="hero-evidence">
           {savedIsStale && (
