@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -34,16 +35,54 @@ from app.services.cache import PredictionCache
 configure_logging(settings.log_level, settings.log_format)
 
 
+def _mark_bootstrap_started(application: FastAPI) -> None:
+    application.state.bootstrap_started_at = time.monotonic()
+
+
 async def _finish_demo_bootstrap(application: FastAPI) -> None:
+    """Run the demo seed and always leave a terminal status behind.
+
+    A seed that raises, runs past its budget, or is cancelled must not leave the app
+    saying "starting" forever. A status stuck at "pending" cannot be told apart from
+    a slow start, so readiness never turns green and every scheduled caller waits out
+    its own budget against a process that will never finish. Each of those paths ends
+    at "failed", which readiness reports as "unavailable" and which the log records
+    with the reason and the elapsed time.
+    """
+    logger = logging.getLogger(__name__)
+    started = getattr(application.state, "bootstrap_started_at", None)
+    if started is None:
+        started = time.monotonic()
+        application.state.bootstrap_started_at = started
+    budget = float(settings.bootstrap_timeout_seconds)
     try:
         from app.demo import seed_demo_environment
 
-        await asyncio.to_thread(seed_demo_environment)
-    except Exception:
+        await asyncio.wait_for(asyncio.to_thread(seed_demo_environment), timeout=budget)
+    except asyncio.TimeoutError:
         application.state.bootstrap_status = "failed"
-        logging.getLogger(__name__).exception("Demo bootstrap failed; market routes remain unavailable")
+        logger.error(
+            "Demo bootstrap did not finish within %ss (started %ss ago); market routes "
+            "remain unavailable. The seed thread keeps running in the background.",
+            budget, round(time.monotonic() - started, 1),
+        )
+    except asyncio.CancelledError:
+        application.state.bootstrap_status = "failed"
+        logger.error(
+            "Demo bootstrap was cancelled %ss after it started, before it finished; "
+            "market routes remain unavailable",
+            round(time.monotonic() - started, 1),
+        )
+        raise
+    except BaseException:
+        application.state.bootstrap_status = "failed"
+        logger.exception(
+            "Demo bootstrap failed after %ss; market routes remain unavailable",
+            round(time.monotonic() - started, 1),
+        )
     else:
         application.state.bootstrap_status = "ready"
+        logger.info("Demo bootstrap finished in %ss", round(time.monotonic() - started, 1))
 
 
 @asynccontextmanager
@@ -61,6 +100,7 @@ async def lifespan(application: FastAPI):
                 with get_session() as session:
                     _seed_demo_user(session)
                 application.state.bootstrap_status = "pending"
+                _mark_bootstrap_started(application)
                 task = asyncio.create_task(_finish_demo_bootstrap(application))
         except Exception:
             application.state.bootstrap_status = "failed"
@@ -191,7 +231,16 @@ def readiness(request: Request):
     bootstrap = getattr(request.app.state, "bootstrap_status", "ready")
     checks["bootstrap"] = bootstrap
     if bootstrap != "ready":
-        return JSONResponse(status_code=503, content={"status": "starting" if bootstrap == "pending" else "unavailable", "checks": checks})
+        payload: dict[str, object] = {
+            "status": "starting" if bootstrap == "pending" else "unavailable",
+            "checks": checks,
+        }
+        started = getattr(request.app.state, "bootstrap_started_at", None)
+        if bootstrap == "pending" and started is not None:
+            # How long this start has been going. A caller that sees the number climb
+            # past its own budget is looking at a stuck seed, not a slow one.
+            payload["bootstrap_elapsed_seconds"] = round(time.monotonic() - started, 1)
+        return JSONResponse(status_code=503, content=payload)
 
     try:
         with engine.connect() as connection:
