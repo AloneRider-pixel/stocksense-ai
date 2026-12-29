@@ -93,6 +93,9 @@ async def bootstrap_guard(request: Request, call_next):
         "/api/v1/health",
         "/api/v1/public/accuracy",
         "/api/v1/public/predictions/latest",
+        # The worked portfolio example reads stored closes only, like the routes
+        # above, so a visitor landing during a cold start sees it instead of a 503.
+        "/api/v1/public/portfolio-demo",
     }
     # While the demo bootstrap is still ingesting bars and training models, the
     # read-only market routes answer from the rows already stored instead of

@@ -100,3 +100,21 @@ def test_portfolio_risk_passes_the_guard_while_bootstrap_is_pending(monkeypatch,
         assert response.status_code == 401, response.text
     finally:
         app.state.bootstrap_status = "ready"
+
+
+def test_the_worked_portfolio_example_answers_while_bootstrap_is_pending(monkeypatch, session_factory):
+    """The front page's portfolio panel must not read as broken during a cold start."""
+    import app.api.portfolio_routes as portfolio_routes
+
+    monkeypatch.setattr(portfolio_routes, "get_session", session_factory)
+    app.state.bootstrap_status = "pending"
+    try:
+        response = _client(monkeypatch, session_factory).get("/api/v1/public/portfolio-demo")
+        # The property under test is that the guard lets it through: it reads stored
+        # closes, so it must answer with data (or an empty-database 404), never 503.
+        assert response.status_code != 503, response.text
+        assert response.status_code in {200, 404}, response.text
+        if response.status_code == 200:
+            assert response.json()["example"]["label"] == "Example portfolio, paper only"
+    finally:
+        app.state.bootstrap_status = "ready"
