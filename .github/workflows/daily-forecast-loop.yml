@@ -32,6 +32,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
+      # The freshness check below reads the NSE calendar from app/market_data/holidays.py,
+      # so the run needs the repo itself, not just the API.
+      - name: Check out the repo for the NSE calendar
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
       # The free instance sleeps when idle, and a sleeping instance answers 503 for the first
       # few minutes while it ingests and trains. Waiting here is the difference between a run
       # that fails on the first symbol and a run that starts when the API can actually serve.
@@ -60,6 +67,9 @@ jobs:
           set -euo pipefail
           FAILED=0
           OUT=/tmp/body.json
+          # The newest bar any symbol actually has this run: the feed's own claim about how
+          # current it is, checked against the NSE calendar after the loop.
+          NEWEST=""
 
           # Readiness, so a call that follows a platform restart waits for the instance to
           # serve again instead of collecting 503s. Bounded: a run must not hang forever.
@@ -130,6 +140,7 @@ jobs:
             fi
             BASIS=$(jq -r '.[-1].date // empty' "$OUT")
             if [ -z "$BASIS" ]; then echo "$S no bars, skipped"; FAILED=$((FAILED + 1)); continue; fi
+            if [ -z "$NEWEST" ] || [[ "$BASIS" > "$NEWEST" ]]; then NEWEST=$BASIS; fi
             if echo "$EXISTING" | grep -qx "$S $BASIS"; then echo "$S already has a forecast for $BASIS, skipped"; continue; fi
             BODY=$(jq -c --arg s "$S" '{symbol:$s, history:.}' "$OUT")
             if ! request POST "$API/predict" "$BODY"; then
@@ -138,6 +149,21 @@ jobs:
             echo "$S predict $CODE basis $BASIS"
             sleep 2
           done
+
+          # A green run that wrote nothing because the feed stopped is how three days pass
+          # unnoticed. The newest bar seen is compared with the newest session the NSE calendar
+          # says should have settled; a holiday is a non-event, a stale feed is a red run.
+          EXPECTED=$(python3 scripts/expected_session.py) \
+            || { echo "::error::could not work out the newest expected NSE session"; exit 1; }
+          echo "newest bar seen: ${NEWEST:-none}; newest expected session: $EXPECTED"
+          if [ -z "$NEWEST" ]; then
+            echo "::error::no symbol returned a single bar this run; the feed is not answering"
+            exit 1
+          fi
+          if [[ "$NEWEST" < "$EXPECTED" ]]; then
+            echo "::error::the feed has stopped: newest bar $NEWEST, newest expected session $EXPECTED (NSE calendar from app/market_data/holidays.py). No forecast can be written for $EXPECTED until the provider delivers it."
+            exit 1
+          fi
 
           curl -sS --fail-with-body --max-time 60 "$API/public/accuracy" \
             | jq -c '{scope, scored: .overall.evaluated_predictions, attribution}'
