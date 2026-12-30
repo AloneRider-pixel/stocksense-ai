@@ -38,6 +38,7 @@ from app.services.post_ingest import run_post_ingest
 from app.market_data.redact import scrub_secrets
 from app.market_data.twelve_data import TwelveDataError
 from app.services.cache import PredictionCache
+from app.services.record_breakdown import slate_breakdown
 from app.services.predictor import ModelIncompatibleError, Predictor
 
 def _supported_symbol(symbol: str | None) -> str:
@@ -331,6 +332,14 @@ def public_accuracy(
             settings.benchmark_index_symbol,
         )
         attribution = repo.accuracy_attribution(demo_email)
+        # One average over the whole record hides the two things that decide what it
+        # means: a newest slate that is one session scored against one day, and an
+        # advantage that lives in a few symbols. Both come from the same rows the
+        # summary is computed from, so the split cannot drift from the published
+        # figures. This is one extra indexed read, on a cached endpoint.
+        breakdown = slate_breakdown(
+            repo.scored_series(symbol=key, scope=scope, demo_email=demo_email)
+        )
     finally:
         session.close()
 
@@ -371,6 +380,7 @@ def public_accuracy(
         "overall": overall,
         "symbols": summaries,
         "benchmark_index": benchmark,
+        "breakdown": breakdown,
         "methodology": (
             "Every forecast served by the API is stored when it is made and "
             "reconciled against the next available NSE close (Asia/Kolkata, "
