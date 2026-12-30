@@ -30,7 +30,7 @@ concurrency:
 jobs:
   loop:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       # The freshness check below reads the NSE calendar from app/market_data/holidays.py,
       # so the run needs the repo itself, not just the API.
@@ -39,21 +39,37 @@ jobs:
         with:
           persist-credentials: false
 
-      # The free instance sleeps when idle, and a sleeping instance answers 503 for the first
-      # few minutes while it ingests and trains. Waiting here is the difference between a run
-      # that fails on the first symbol and a run that starts when the API can actually serve.
+      # The free instance sleeps when idle, and a sleeping instance answers 503 while it
+      # ingests and trains. A cold start that has to catch up on several days of bars runs
+      # for many minutes: on 29 Dec two scheduled runs died at ten minutes against a start
+      # that would have finished. The window is the app's own bootstrap budget
+      # (bootstrap_timeout_seconds, 1800) so the workflow and the app agree about what
+      # "too long" means instead of the workflow giving up first.
       - name: Wait for the API to finish starting
         env:
           BASE: https://stocksense-ai-zvo7.onrender.com
+          WINDOW_SECONDS: "1800"
         run: |
           set -euo pipefail
-          for i in $(seq 1 60); do
-            CODE=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/health/ready") || CODE=000
+          BODY=/tmp/readiness.json
+          TRIES=$((WINDOW_SECONDS / 10))
+          for i in $(seq 1 "$TRIES"); do
+            CODE=$(curl -sS -o "$BODY" -w '%{http_code}' --max-time 20 "$BASE/health/ready") || CODE=000
             if [ "$CODE" = "200" ]; then echo "API ready after $((i * 10))s"; exit 0; fi
-            echo "waiting for readiness (HTTP $CODE)"
+            # "unavailable" is terminal. The app has given up on its own bootstrap and
+            # will not come back without a restart, so waiting out the window against it
+            # is the same blindness this step exists to remove. Stop and say what it said.
+            if [ "$CODE" = "503" ] && grep -q '"status":"unavailable"' "$BODY" 2>/dev/null; then
+              echo "::error::the API reports its bootstrap failed: $(head -c 600 "$BODY" 2>/dev/null)"
+              exit 1
+            fi
+            if [ $((i % 6)) -eq 0 ]; then
+              echo "still starting after $((i * 10))s: $(head -c 300 "$BODY" 2>/dev/null)"
+            fi
             sleep 10
           done
-          echo "::error::API did not report ready within 10 minutes"; exit 1
+          echo "::error::API did not report ready within ${WINDOW_SECONDS}s; last readiness body: $(head -c 600 "$BODY" 2>/dev/null)"
+          exit 1
 
       - name: Ingest, score, then forecast each symbol once
         env:
@@ -73,11 +89,19 @@ jobs:
 
           # Readiness, so a call that follows a platform restart waits for the instance to
           # serve again instead of collecting 503s. Bounded: a run must not hang forever.
+          # 0 ready, 1 still starting, 2 the app says its bootstrap failed. A failed
+          # bootstrap is terminal: retrying it just spends the run's budget on a process
+          # that will not serve, so the caller stops and reports instead.
           wait_ready() {
+            local body=/tmp/ready-loop.json
             for i in $(seq 1 30); do
               local c
-              c=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/health/ready") || c=000
+              c=$(curl -sS -o "$body" -w '%{http_code}' --max-time 20 "$BASE/health/ready") || c=000
               [ "$c" = "200" ] && return 0
+              if [ "$c" = "503" ] && grep -q '"status":"unavailable"' "$body" 2>/dev/null; then
+                echo "the API reports its bootstrap failed: $(head -c 600 "$body" 2>/dev/null)"
+                return 2
+              fi
               sleep 10
             done
             return 1
@@ -112,7 +136,12 @@ jobs:
                 000|429|500|502|503|504)
                   [ "$attempt" -ge 4 ] && return 1
                   echo "  $method $url -> $CODE (attempt $attempt), waiting for the API, then retrying"
-                  wait_ready || true
+                  WAIT_RC=0
+                  wait_ready || WAIT_RC=$?
+                  if [ "$WAIT_RC" -eq 2 ]; then
+                    echo "::error::the API reports its bootstrap failed; stopping instead of retrying"
+                    exit 1
+                  fi
                   sleep $((attempt * 10))
                   attempt=$((attempt + 1)) ;;
                 *) return 1 ;;
