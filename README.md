@@ -6,8 +6,10 @@
 [![Docker image](https://github.com/AloneRider-pixel/stocksense-ai/actions/workflows/docker.yml/badge.svg)](https://github.com/AloneRider-pixel/stocksense-ai/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-**Status: ended.** StockSense ran from December 2025 to November 2026 and ended then. It is not
-maintained, and the demo may be unavailable or out of date.
+**Status: the venture ended in November 2026; the product stayed live.** StockSense ran as a
+venture from December 2025 to November 2026. The app and the demo are still up, and the daily
+loop still scores every stored forecast against the realised close as it arrives. Free-tier
+hosting sleeps when idle, so the first load can take a few minutes.
 
 ## Start here
 
