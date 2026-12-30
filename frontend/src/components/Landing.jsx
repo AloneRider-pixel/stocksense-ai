@@ -590,7 +590,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
             <p className="price-note">₹{PRICE_PER_MONTH_YEARLY} a month, billed once a year.</p>
             <ul className="price-list">
               <li>Everything in Monthly</li>
-              <li>Two months free against paying monthly</li>
+              <li>Save Rs 589 against twelve monthly payments</li>
             </ul>
           </article>
         </div>
