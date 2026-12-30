@@ -199,6 +199,7 @@ def test_cancelled_bootstrap_reaches_failed_instead_of_pending(monkeypatch):
     finally:
         release.set()
         app.state.bootstrap_status = 'ready'
+        app.state.bootstrap_cancelled = False
 
 
 def test_bootstrap_past_its_budget_reaches_failed(monkeypatch):
@@ -289,6 +290,7 @@ def test_a_seed_that_finishes_after_its_budget_still_opens_the_app(monkeypatch):
     monkeypatch.setattr(settings, 'bootstrap_timeout_seconds', 0.05)
     app.state.bootstrap_status = 'pending'
     app.state.bootstrap_timed_out = False
+    app.state.bootstrap_cancelled = False
 
     async def scenario():
         await _finish_demo_bootstrap(app)
@@ -302,8 +304,60 @@ def test_a_seed_that_finishes_after_its_budget_still_opens_the_app(monkeypatch):
     try:
         asyncio.run(scenario())
         assert app.state.bootstrap_status == 'ready'
-        assert TestClient(app).get('/health/ready').status_code in (200, 503)
+        # Specific on purpose: the bootstrap check must read ready, whatever the
+        # database check says in a test process with no Postgres.
+        body = TestClient(app).get('/health/ready').json()
+        assert body['checks']['bootstrap'] == 'ready'
     finally:
         release.set()
         app.state.bootstrap_status = 'ready'
         app.state.bootstrap_timed_out = False
+
+
+def test_a_cancelled_bootstrap_cannot_flip_back_to_ready(monkeypatch):
+    """Cancelled, then the shielded seed finishes: the late success must not claim ready.
+
+    The process is going away and nothing is serving that result, so "ready" would be
+    a lie told by the last writer to run.
+    """
+    import app.demo as demo
+    from app.main import _finish_demo_bootstrap
+
+    release = threading.Event()
+    entered = threading.Event()
+
+    def seed():
+        entered.set()
+        release.wait(5)
+
+    monkeypatch.setattr(demo, 'seed_demo_environment', seed)
+    monkeypatch.setattr(settings, 'bootstrap_timeout_seconds', 30)
+    app.state.bootstrap_status = 'pending'
+    app.state.bootstrap_timed_out = False
+    app.state.bootstrap_cancelled = False
+
+    async def scenario():
+        task = asyncio.create_task(_finish_demo_bootstrap(app))
+        assert await asyncio.to_thread(entered.wait, 2)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        assert app.state.bootstrap_status == 'failed'
+        assert app.state.bootstrap_cancelled is True
+        release.set()
+        for _ in range(200):
+            await asyncio.sleep(0.01)
+            if app.state.bootstrap_status == 'ready':
+                break
+
+    try:
+        asyncio.run(scenario())
+        assert app.state.bootstrap_status == 'failed'
+        assert TestClient(app).get('/health/ready').json()['checks']['bootstrap'] == 'failed'
+    finally:
+        release.set()
+        app.state.bootstrap_status = 'ready'
+        app.state.bootstrap_timed_out = False
+        app.state.bootstrap_cancelled = False
