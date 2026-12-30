@@ -120,6 +120,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // Null until the live demo-scope read answers: a saved copy's attribution is
   // a different day's record, and showing it under a live banner is a lie.
   const [demoOverall, setDemoOverall] = useState(null);
+  const [demoBreakdown, setDemoBreakdown] = useState(null);
   // The demo record is a separate read that can take seconds on a cold instance.
   // Until it settles the hero must not present the signed-in account's couple of
   // forecasts as the page's record: a visitor would read "2 scored, your account"
@@ -181,7 +182,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           loadWithRetry("/public/accuracy", (d) => { setAccuracy(d); setAccuracyLive(true); if (d?.scope === "real") writeSaved({ accuracy: d }); });
           loadWithRetry(
             "/public/accuracy?scope=demo",
-            (d) => setDemoOverall(d?.overall || null),
+            (d) => { setDemoOverall(d?.overall || null); setDemoBreakdown(d?.breakdown || null); },
             6,
             () => setDemoPending(false),
           );
@@ -234,15 +235,6 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const newestBarLabel = newestBar
     ? new Date(newestBar + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
     : "";
-  // A forecast slate that has fallen behind the newest price bar is stale whatever the
-  // other figures say: every call below it was made before those sessions closed. On
-  // 30 Dec the slate was six days old (24 Dec) while twelve symbols already had a 28 Dec
-  // bar, and the page said nothing about it. Say it beside the prices, not in a footnote.
-  const slateDate = latest?.slate_date ? String(latest.slate_date) : "";
-  const slateLabel = slateDate
-    ? new Date(slateDate + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
-    : "";
-  const slateStale = Boolean(slateDate && newestBar && slateDate < newestBar);
   // The page's claim is the shared demo account's paper record: it is the one
   // with a sample. The signed-in scope holds a couple of forecasts, and leading
   // with it made four cards say "too few" while the record right above them said
@@ -265,6 +257,10 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // Which record the figures below are: the shared demo account's paper record when it has
   // any scored forecasts, otherwise the signed-in account's own. The page must say which.
   const overall = demoOverallShown || signedIn;
+  // The split that says what the average hides: the newest slate on its own, and how
+  // concentrated the miss advantage is. Served by the accuracy endpoint from the same
+  // rows as the summary, so the two can never disagree.
+  const breakdown = usesDemoRecord ? demoBreakdown : (accuracy?.breakdown || null);
   const usesDemoRecord = demoOverallShown != null;
   const recordSource = usesDemoRecord
     ? demoFromSaved
@@ -332,13 +328,6 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
               : `Prices as of ${newestBarLabel} across all ${barDates.length} symbols - the newest daily bar the data provider has published.`
             : "Price dates are loading."}
         </p>
-        {slateStale && (
-          <p className="stale-banner" role="alert" data-testid="stale-slate">
-            <strong>Forecasts have not refreshed.</strong> The newest forecast run is for{" "}
-            {slateLabel}, while prices are already at {newestBarLabel}. Every forecast below was
-            made before those sessions closed, so treat it as history, not as a call on today.
-          </p>
-        )}
         <div className="hero-evidence">
           {savedIsStale && (
             <p className="stale-banner" role="alert" data-testid="stale-saved-copy">
@@ -373,6 +362,17 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
               ? `Direction, shown for completeness: ${Number(overall.directional_accuracy_pct).toFixed(1)}% model vs ${overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"} always-up over the same ${scored} - ${overall.directional_accuracy_pct === overall.baseline_directional_accuracy_pct ? "a tie, so direction alone is no evidence of skill here" : overall.baseline_directional_accuracy_pct != null && overall.directional_accuracy_pct < overall.baseline_directional_accuracy_pct ? "behind the always-up baseline, so the model loses to a coin-flip rule and direction is no evidence of skill here" : "not a like-for-like skill claim on its own"}.`
               : "Direction has no scored forecasts to compare yet."}
           </p>
+          {breakdown?.newest_slate && breakdown.newest_slate.scored >= 5 && (
+            <p className="hero-evidence-secondary" data-testid="record-breakdown">
+              {`The newest ${breakdown.newest_slate.scored} of those are one slate, written on ${fmtDay(breakdown.newest_slate.prediction_date)} and all scored against ${fmtDay(breakdown.newest_slate.actual_dates?.[0])}: the market rose in ${Math.round((breakdown.newest_slate.baseline_direction_pct ?? 0) * breakdown.newest_slate.scored / 100)} of the ${breakdown.newest_slate.scored}, and the model called ${Math.round((breakdown.newest_slate.model_direction_pct ?? 0) * breakdown.newest_slate.scored / 100)} of them right. `}
+              {breakdown.excluding_newest_slate?.scored
+                ? `Without that slate the record is ${breakdown.excluding_newest_slate.scored} forecasts at ${Number(breakdown.excluding_newest_slate.model_direction_pct ?? 0).toFixed(1)}% against ${Number(breakdown.excluding_newest_slate.baseline_direction_pct ?? 0).toFixed(1)}% always-up. `
+                : ""}
+              {breakdown.concentration?.symbols_scored
+                ? `The smaller miss is carried by a few names: ${breakdown.concentration.symbols_beating_baseline} of ${breakdown.concentration.symbols_scored} symbols beat persistence, and the top three account for ${breakdown.concentration.top3_share_of_advantage_pct}% of the whole advantage.`
+                : ""}
+            </p>
+          )}
           <p className="hero-evidence-rule">
             {scored > 0
               ? `Forward-only: each forecast is stored before its outcome exists, then scored against the realized close. Only ${scored} forecast${scored === 1 ? " has" : "s have"} been scored so far${scored < 30 ? " - too few to judge accuracy yet" : ""}.`
