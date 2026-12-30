@@ -235,6 +235,15 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const newestBarLabel = newestBar
     ? new Date(newestBar + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
     : "";
+  // A forecast slate that has fallen behind the newest price bar is stale whatever the
+  // other figures say: every call below it was made before those sessions closed. On
+  // 30 Dec the slate was six days old (24 Dec) while twelve symbols already had a 28 Dec
+  // bar, and the page said nothing about it. Say it beside the prices, not in a footnote.
+  const slateDate = latest?.slate_date ? String(latest.slate_date) : "";
+  const slateLabel = slateDate
+    ? new Date(slateDate + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+    : "";
+  const slateStale = Boolean(slateDate && newestBar && slateDate < newestBar);
   // The page's claim is the shared demo account's paper record: it is the one
   // with a sample. The signed-in scope holds a couple of forecasts, and leading
   // with it made four cards say "too few" while the record right above them said
@@ -260,7 +269,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // The split that says what the average hides: the newest slate on its own, and how
   // concentrated the miss advantage is. Served by the accuracy endpoint from the same
   // rows as the summary, so the two can never disagree.
-  const breakdown = usesDemoRecord ? demoBreakdown : (accuracy?.breakdown || null);
+  const breakdown = demoOverallShown != null ? demoBreakdown : (accuracy?.breakdown || null);
   const usesDemoRecord = demoOverallShown != null;
   const recordSource = usesDemoRecord
     ? demoFromSaved
@@ -328,6 +337,13 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
               : `Prices as of ${newestBarLabel} across all ${barDates.length} symbols - the newest daily bar the data provider has published.`
             : "Price dates are loading."}
         </p>
+        {slateStale && (
+          <p className="stale-banner" role="alert" data-testid="stale-slate">
+            <strong>Forecasts have not refreshed.</strong> The newest forecast run is for{" "}
+            {slateLabel}, while prices are already at {newestBarLabel}. Every forecast below was
+            made before those sessions closed, so treat it as history, not as a call on today.
+          </p>
+        )}
         <div className="hero-evidence">
           {savedIsStale && (
             <p className="stale-banner" role="alert" data-testid="stale-saved-copy">
