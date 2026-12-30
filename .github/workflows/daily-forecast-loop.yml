@@ -52,23 +52,47 @@ jobs:
         run: |
           set -euo pipefail
           BODY=/tmp/readiness.json
-          TRIES=$((WINDOW_SECONDS / 10))
-          for i in $(seq 1 "$TRIES"); do
+          START=$(date +%s)
+          DEADLINE=$(( START + WINDOW_SECONDS ))
+          ATTEMPT=0
+          LIMITED=0
+          LAST=""
+          while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+            ATTEMPT=$((ATTEMPT + 1))
             CODE=$(curl -sS -o "$BODY" -w '%{http_code}' --max-time 20 "$BASE/health/ready") || CODE=000
-            if [ "$CODE" = "200" ]; then echo "API ready after $((i * 10))s"; exit 0; fi
+            LAST=$(head -c 400 "$BODY" 2>/dev/null || true)
+            if [ "$CODE" = "200" ]; then
+              echo "API ready after $(( $(date +%s) - START ))s ($ATTEMPT attempts)"
+              exit 0
+            fi
+            # A 429 is not "not ready": it is the edge refusing this IP, usually the shared
+            # GitHub Actions egress. Polling every ten seconds keeps that IP hot for the whole
+            # window - both 29 December runs spent ten minutes doing exactly that and then
+            # reported "did not report ready", which hid the only fact that mattered.
+            if [ "$CODE" = "429" ]; then
+              LIMITED=$((LIMITED + 1))
+              SLEEP=$((50 + RANDOM % 21))
+              echo "readiness rate limited (HTTP 429) on attempt $ATTEMPT, backing off ${SLEEP}s"
+              sleep "$SLEEP"
+              continue
+            fi
             # "unavailable" is terminal. The app has given up on its own bootstrap and
             # will not come back without a restart, so waiting out the window against it
             # is the same blindness this step exists to remove. Stop and say what it said.
-            if [ "$CODE" = "503" ] && grep -q '"status":"unavailable"' "$BODY" 2>/dev/null; then
-              echo "::error::the API reports its bootstrap failed: $(head -c 600 "$BODY" 2>/dev/null)"
+            if [ "$CODE" = "503" ] && printf '%s' "$LAST" | grep -q '"status":"unavailable"'; then
+              echo "::error::the API reports its bootstrap failed: $LAST"
               exit 1
             fi
-            if [ $((i % 6)) -eq 0 ]; then
-              echo "still starting after $((i * 10))s: $(head -c 300 "$BODY" 2>/dev/null)"
+            if [ $((ATTEMPT % 6)) -eq 0 ]; then
+              echo "still starting after $(( $(date +%s) - START ))s: $LAST"
             fi
             sleep 10
           done
-          echo "::error::API did not report ready within ${WINDOW_SECONDS}s; last readiness body: $(head -c 600 "$BODY" 2>/dev/null)"
+          if [ "$LIMITED" -gt 0 ]; then
+            echo "::error::readiness never answered in ${WINDOW_SECONDS}s: $LIMITED of $ATTEMPT attempts were HTTP 429, so the edge was rate limiting this runner's IP and the app was never asked. Last body: $LAST"
+          else
+            echo "::error::API did not report ready within ${WINDOW_SECONDS}s after $ATTEMPT attempts; last readiness body: $LAST"
+          fi
           exit 1
 
       - name: Ingest, score, then forecast each symbol once
@@ -102,7 +126,14 @@ jobs:
                 echo "the API reports its bootstrap failed: $(head -c 600 "$body" 2>/dev/null)"
                 return 2
               fi
-              sleep 10
+              # A 429 is the edge refusing this IP: hammering it every ten seconds is what
+              # kept the 29 December runs blocked for their whole window.
+              if [ "$c" = "429" ]; then
+                echo "  readiness rate limited (HTTP 429), backing off 60s"
+                sleep 60
+              else
+                sleep 10
+              fi
             done
             return 1
           }
