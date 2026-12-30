@@ -38,6 +38,7 @@ configure_logging(settings.log_level, settings.log_format)
 def _mark_bootstrap_started(application: FastAPI) -> None:
     application.state.bootstrap_started_at = time.monotonic()
     application.state.bootstrap_timed_out = False
+    application.state.bootstrap_cancelled = False
 
 
 def _set_bootstrap_failed(application: FastAPI, reason: str, *args: object) -> None:
@@ -71,6 +72,10 @@ def _bootstrap_finished_after_its_budget(
     once the seed has finished would be an outage the app gave itself.
     """
     if task.cancelled() or not getattr(application.state, "bootstrap_timed_out", False):
+        return
+    # A cancelled bootstrap must never claim the routes are available, whatever the seed
+    # thread does afterwards: the process is going away and nobody is serving the result.
+    if getattr(application.state, "bootstrap_cancelled", False):
         return
     logger = logging.getLogger(__name__)
     elapsed = round(time.monotonic() - started, 1)
@@ -115,6 +120,14 @@ async def _finish_demo_bootstrap(application: FastAPI) -> None:
         )
         await asyncio.wait_for(asyncio.shield(seed_task), timeout=budget)
     except asyncio.TimeoutError:
+        # The seed can finish in the same tick the budget expires. If it has, the data is
+        # good and the app opens rather than reporting a failure it does not have.
+        if seed_task.done() and not seed_task.cancelled() and seed_task.exception() is None:
+            application.state.bootstrap_status = "ready"
+            logger.info(
+                "Demo bootstrap finished at its %ss budget; market routes are available", budget
+            )
+            return
         application.state.bootstrap_timed_out = True
         _set_bootstrap_failed(
             application,
@@ -123,6 +136,10 @@ async def _finish_demo_bootstrap(application: FastAPI) -> None:
             budget,
         )
     except asyncio.CancelledError:
+        # Recorded before the re-raise so a seed that finishes later cannot flip the
+        # status back to ready for a bootstrap that was cancelled.
+        application.state.bootstrap_cancelled = True
+        application.state.bootstrap_timed_out = False
         _set_bootstrap_failed(
             application,
             "Demo bootstrap was cancelled %ss after it started, before it finished; "
