@@ -88,7 +88,7 @@ const slateNote = (row, slateDate) => {
   const age = row?.basis_age_days;
   const when = fmtDay(row?.prediction_date);
   return age && age > 0
-    ? `not in the ${fmtDay(basis)} run - ${age} days old, stored ${when}`
+    ? `not in the ${fmtDay(basis)} run - ${age} ${age === 1 ? "day" : "days"} old, stored ${when}`
     : `not in the ${fmtDay(basis)} run - stored ${when}`;
 };
 const MIN_JUDGEABLE_SAMPLE = 30;
@@ -426,55 +426,6 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           </p>
         )}
 
-        <div className="ticker-strip">
-          {!loaded && predictions.length === 0 && fallbackSymbols.length === 0 &&
-            [0, 1, 2, 3].map((i) => <div className="ticker-card skeleton" key={i} />)}
-          {predictions.length > 0
-            ? (showAll ? predictions : predictions.slice(0, 12)).map((p) => (
-                <div className="ticker-card" key={p.symbol}>
-                  <span className="ticker-symbol">{p.symbol}</span>
-                  <strong>{fmtPct(p.expected_change_pct)}</strong>
-                  <span className={(p.expected_change_pct ?? 0) >= 0 ? "positive" : "negative"}>
-                    predicted {p.prediction_date}
-                  </span>
-                  <small>{slateNote(p, latest?.slate_date)}</small>
-                </div>
-              ))
-            : fallbackSymbols.map((s) => (
-                <div className="ticker-card" key={s.symbol}>
-                  <span className="ticker-symbol">{s.symbol}</span>
-                  <strong>{(s.currency === "INR" ? "₹" : "$") + s.close.toLocaleString(s.currency === "INR" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
-                  <span className={(s.change_pct ?? 0) >= 0 ? "positive" : "negative"}>
-                    {s.change_pct == null ? "—" : fmtPct(s.change_pct)}
-                  </span>
-                  <small>{s.date}</small>
-                </div>
-              ))}
-        </div>
-        {predictions.length > 12 && (
-          <button className="btn-ghost" onClick={() => setShowAll((v) => !v)}>
-            {showAll ? "Show fewer" : `Show all ${predictions.length} stored forecasts`}
-          </button>
-        )}
-        <p className="ticker-source">
-          {(() => {
-            const sampleNote = overview?.is_sample_data
-              ? "Sample data only (not live market data)"
-              : overview?.has_sample_data
-                ? "Includes sample data (not live market data)"
-                : null;
-            const notes = [sampleNote, overview?.has_unrecognized_source ? "Includes an unrecognized data source tag (unverified)" : null].filter(Boolean);
-            const savedTag = showingSaved ? "Saved copy from " + savedOn + " · " : "";
-            if (predictions.length > 0) {
-              const base = savedTag + "Latest stored forecasts · may include pending and scored records";
-              return notes.length ? base + " · " + notes.join(" · ") : base;
-            }
-            if (notes.length) return notes.join(" · ");
-            return overview?.data_source
-              ? savedTag + "Market data · " + overview.data_source + " · may be delayed"
-              : warming ? "Waiting for the server to start" : "No market data loaded yet";
-          })()}
-        </p>
       </header>
 
       <section className="section" id="portfolio">
@@ -535,6 +486,65 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
             {warming ? "Loading the worked example" : "The worked example is not available yet"}
           </p>
         )}
+      </section>
+
+      <section className="section" id="forecasts">
+        <p className="eyebrow">STORED FORECASTS</p>
+        <h2>The forecasts, beside the record that scores them.</h2>
+        <p className="muted" data-testid="forecast-record-line">
+          {scored > 0 && overall.directional_accuracy_pct != null
+            ? `${scored} scored, ${overall.baseline_mape_pct != null ? Number(overall.baseline_mape_pct).toFixed(2) + "%" : "—"} last-close persistence, ${overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"} smaller miss than persistence. Direction is behind always-up: ${Number(overall.directional_accuracy_pct).toFixed(1)}% against ${overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"}.`
+            : "The forecasts below are stored before their outcomes exist; the record that scores them appears once there are enough of them."}
+        </p>
+          <div className="ticker-strip">
+            {!loaded && predictions.length === 0 && fallbackSymbols.length === 0 &&
+              [0, 1, 2, 3].map((i) => <div className="ticker-card skeleton" key={i} />)}
+            {predictions.length > 0
+              ? (showAll ? predictions : predictions.slice(0, 12)).map((p) => (
+                  <div className="ticker-card" key={p.symbol}>
+                    <span className="ticker-symbol">{p.symbol}</span>
+                    <strong>{fmtPct(p.expected_change_pct)}</strong>
+                    <span className={(p.expected_change_pct ?? 0) >= 0 ? "positive" : "negative"}>
+                      predicted {p.prediction_date}
+                    </span>
+                    <small>{slateNote(p, latest?.slate_date)}</small>
+                  </div>
+                ))
+              : fallbackSymbols.map((s) => (
+                  <div className="ticker-card" key={s.symbol}>
+                    <span className="ticker-symbol">{s.symbol}</span>
+                    <strong>{(s.currency === "INR" ? "₹" : "$") + s.close.toLocaleString(s.currency === "INR" ? "en-IN" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                    <span className={(s.change_pct ?? 0) >= 0 ? "positive" : "negative"}>
+                      {s.change_pct == null ? "—" : fmtPct(s.change_pct)}
+                    </span>
+                    <small>{s.date}</small>
+                  </div>
+                ))}
+          </div>
+          {predictions.length > 12 && (
+            <button className="btn-ghost" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? "Show fewer" : `Show all ${predictions.length} stored forecasts`}
+            </button>
+          )}
+          <p className="ticker-source">
+            {(() => {
+              const sampleNote = overview?.is_sample_data
+                ? "Sample data only (not live market data)"
+                : overview?.has_sample_data
+                  ? "Includes sample data (not live market data)"
+                  : null;
+              const notes = [sampleNote, overview?.has_unrecognized_source ? "Includes an unrecognized data source tag (unverified)" : null].filter(Boolean);
+              const savedTag = showingSaved ? "Saved copy from " + savedOn + " · " : "";
+              if (predictions.length > 0) {
+                const base = savedTag + "Latest stored forecasts · may include pending and scored records";
+                return notes.length ? base + " · " + notes.join(" · ") : base;
+              }
+              if (notes.length) return notes.join(" · ");
+              return overview?.data_source
+                ? savedTag + "Market data · " + overview.data_source + " · may be delayed"
+                : warming ? "Waiting for the server to start" : "No market data loaded yet";
+            })()}
+          </p>
       </section>
 
       <section className="section" id="proof">
