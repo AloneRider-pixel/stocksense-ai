@@ -1,0 +1,100 @@
+name: forecast-loop-trigger
+
+# The daily slate must not depend on GitHub firing one cron at one minute.
+#
+# Measured, not assumed: daily-forecast-loop asks for 17:15 UTC and its last two
+# scheduled runs were created at 01:07Z and 22:43Z. keepalive.yml records the same
+# behaviour for this repository over 12-15 Dec (a 14-minute cron that actually ran
+# every 11-16 hours). GitHub throttles scheduled workflows on quiet repositories,
+# so a once-a-day cron is not a daily job here - it is a job that may not run at all.
+#
+# What this does instead: several evening fires, each idempotent. Whichever fire
+# lands first after 17:15Z checks whether today's loop run exists; if it does not,
+# it warms the sleeping instance and dispatches the loop by name. Later fires find
+# the run and exit in seconds. No paid scheduler, no new hosting.
+on:
+  schedule:
+    # Every hour through the evening. Any one of these landing is enough, and a
+    # fire that lands late still writes a slate instead of losing the day.
+    - cron: "15 17-23 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: forecast-loop-trigger
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Decide whether today's slate is still owed
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # 17:15 UTC is the same minute daily-forecast-loop asks for: after the
+          # 15:30 close and the 16:00 settle buffer. Before it, nothing is owed.
+          boundary="$(date -u +%Y-%m-%d)T17:15:00Z"
+          now=$(date -u +%s)
+          earliest=$(date -u -d "$boundary" +%s)
+          if [ "$now" -lt "$earliest" ]; then
+            echo "Before 17:15Z; today's slate is not due yet."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Any run of the loop created since the boundary - scheduled, dispatched
+          # or queued - means the slate is someone else's job now. Counting queued
+          # runs matters: a dispatch shows up here before it starts.
+          count=$(curl -sS --max-time 30 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/actions/workflows/daily-forecast-loop.yml/runs?created=%3E%3D${boundary}&per_page=1" \
+            | jq '.total_count')
+          echo "loop runs since ${boundary}: ${count}"
+          if [ "$count" -gt 0 ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Warm the API before dispatching
+        if: steps.check.outputs.run == 'true'
+        env:
+          BASE: https://stocksense-ai-zvo7.onrender.com
+        run: |
+          set -euo pipefail
+          # The free instance sleeps. Waking it here means the loop's own readiness
+          # window is spent on the run rather than on a cold start it did not ask for.
+          for i in $(seq 1 60); do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/health/ready") || code=000
+            if [ "$code" = "200" ]; then
+              echo "API ready after $((i * 10))s"
+              exit 0
+            fi
+            sleep 10
+          done
+          # A cold instance is the loop's problem too, and it has a longer window
+          # than this job should hold. Dispatch anyway rather than lose the day.
+          echo "::warning::API not ready within 10 minutes; dispatching anyway"
+
+      - name: Dispatch the forecast loop
+        if: steps.check.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          curl -sS --max-time 30 -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "Content-Type: application/json" \
+            "https://api.github.com/repos/$REPO/actions/workflows/daily-forecast-loop.yml/dispatches" \
+            -d '{"ref":"main"}'
+          echo "dispatched daily-forecast-loop on main"
