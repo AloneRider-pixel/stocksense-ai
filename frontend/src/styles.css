@@ -449,6 +449,39 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
   max-width: 60ch;
 }
 
+/* ---------- pricing ---------- */
+.pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin-top: 28px;
+  align-items: stretch;
+}
+.price-card {
+  background: #101a2c;
+  border: 1px solid #1f2f47;
+  border-radius: 14px;
+  padding: 22px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.price-card-featured { border-color: #3f6fd8; }
+.price-card h3 {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: #7590b0;
+  text-transform: uppercase;
+  margin: 0;
+}
+.price-amount { font-size: 34px; letter-spacing: -.02em; margin: 4px 0 0; }
+.price-amount span { font-size: 15px; color: #8ea1bb; letter-spacing: 0; }
+.price-note { color: #8ea1bb; font-size: 12.5px; margin: 0; }
+.price-list { margin: 8px 0 4px; padding-left: 18px; color: #c9d6e6; font-size: 13.5px; line-height: 1.55; }
+.price-list li { margin-bottom: 4px; }
+.price-card .btn-inline { margin-top: auto; }
+
 /* ---------- proof row / stats ---------- */
 .stat-grid {
   display: grid;

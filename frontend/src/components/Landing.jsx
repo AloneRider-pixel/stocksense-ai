@@ -91,6 +91,10 @@ const slateNote = (row, slateDate) => {
     ? `not in the ${fmtDay(basis)} run - ${age} ${age === 1 ? "day" : "days"} old, stored ${when}`
     : `not in the ${fmtDay(basis)} run - stored ${when}`;
 };
+// The price, in one place. Every figure on the page reads from here, so changing what
+// it costs is one edit and the copy cannot drift from the number.
+const PRICE = { monthlyInr: 149, yearlyInr: 1199 };
+const PRICE_PER_MONTH_YEARLY = Math.round(PRICE.yearlyInr / 12);
 const MIN_JUDGEABLE_SAMPLE = 30;
 
 function fmtPct(v, signed = true) {
@@ -313,6 +317,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         <div className="landing-nav-links">
           <a href="#proof">Track record</a>
           <a href="#how">How it works</a>
+          <a href="#pricing">Pricing</a>
           <a href={GITHUB_URL} target="_blank" rel="noreferrer">Source</a>
         </div>
         <div className="landing-nav-actions">
@@ -545,6 +550,54 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
                 : warming ? "Waiting for the server to start" : "No market data loaded yet";
             })()}
           </p>
+      </section>
+
+      <section className="section" id="pricing">
+        <p className="eyebrow">PRICING</p>
+        <h2>Free while it is being built. Paid when the paid tier opens.</h2>
+        <p className="muted">
+          One product and one paid plan. No countdown, no launch price, no invented user
+          count, and no "was" price that never existed.
+        </p>
+        <div className="pricing-grid">
+          <article className="price-card">
+            <h3>Free</h3>
+            <p className="price-amount">₹0</p>
+            <p className="price-note">No card, no trial clock.</p>
+            <ul className="price-list">
+              <li>The measured record, with its sample and window</li>
+              <li>The stored forecasts, labelled with the run they came from</li>
+              <li>Paper portfolio and watchlist</li>
+              <li>The worked portfolio risk example</li>
+            </ul>
+            <button className="btn-primary btn-inline" type="button" onClick={onDemo} disabled={demoBusy}>
+              {demoBusy ? "Signing you in..." : "Open the dashboard"}
+            </button>
+          </article>
+          <article className="price-card">
+            <h3>Monthly</h3>
+            <p className="price-amount">₹{PRICE.monthlyInr}<span> / month</span></p>
+            <p className="price-note">Cancel any time.</p>
+            <ul className="price-list">
+              <li>Everything in Free</li>
+              <li>Your own holdings in the risk view, once it ships</li>
+              <li>Drawdown, concentration and the NIFTY comparison on your basket</li>
+            </ul>
+          </article>
+          <article className="price-card price-card-featured">
+            <h3>Yearly</h3>
+            <p className="price-amount">₹{PRICE.yearlyInr}<span> / year</span></p>
+            <p className="price-note">₹{PRICE_PER_MONTH_YEARLY} a month, billed once a year.</p>
+            <ul className="price-list">
+              <li>Everything in Monthly</li>
+              <li>Two months free against paying monthly</li>
+            </ul>
+          </article>
+        </div>
+        <p className="muted" data-testid="pricing-status">
+          The paid plan is not on sale yet: there is no checkout on this site, and nothing
+          here can take money. The free tier stays free when it opens.
+        </p>
       </section>
 
       <section className="section" id="proof">
