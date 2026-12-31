@@ -134,6 +134,9 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // so the first screen can show what the product measures without a signup.
   const [demoPortfolio, setDemoPortfolio] = useState(null);
   const [showAll, setShowAll] = useState(false);
+  // Earlier calls stay reachable but out of the way: the page answers "what does this
+  // think today", and the record holds what it thought before.
+  const [showOlder, setShowOlder] = useState(false);
   const [warming, setWarming] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const warmTimer = useRef(null);
@@ -590,8 +593,30 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           )}
           {olderRows.length > 0 && (
             <p className="ticker-source" data-testid="older-rows-note">
-              {`${olderRows.length} further stored forecast${olderRows.length === 1 ? "" : "s"} from earlier sessions stay in the record but are not part of the ${slateLabel || "current"} run: ${olderSummary}. They are older calls kept because they were stored then, not forecasts made today.`}
+              {`Earlier calls from previous sessions are kept in the record, not shown as today's slate.`}{" "}
+              <button className="btn-ghost" type="button" onClick={() => setShowOlder((v) => !v)}>
+                {showOlder ? "Hide earlier calls" : `Show ${olderRows.length} earlier calls`}
+              </button>
             </p>
+          )}
+          {showOlder && olderRows.length > 0 && (
+            <>
+              <p className="ticker-source" data-testid="older-rows-breakdown">
+                {`Older stored calls, by the session they were made from: ${olderSummary}. Each one is scored where it falls in the record.`}
+              </p>
+              <div className="ticker-strip">
+                {olderRows.map((p) => (
+                  <div className="ticker-card" key={`${p.symbol}-${p.prediction_date}`}>
+                    <span className="ticker-symbol">{p.symbol}</span>
+                    <strong>{fmtPct(p.expected_change_pct)}</strong>
+                    <span className={(p.expected_change_pct ?? 0) >= 0 ? "positive" : "negative"}>
+                      predicted {p.prediction_date}
+                    </span>
+                    <small>{slateNote(p, latest?.slate_date)}</small>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
           <p className="ticker-source">
             {(() => {
