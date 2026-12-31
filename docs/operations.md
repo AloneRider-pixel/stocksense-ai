@@ -43,7 +43,9 @@ These files are generated locally and ignored by Git.
 - Store provider credentials in a secret manager.
 - Run the worker separately from the API process.
 - Scrape /internal/metrics with a metrics system.
-- Monitor /health/live and /health/ready.
+- Monitor /health/live and /health/ready. How the demo itself is watched, and the probe
+  defect that once made that watch report a live service as dead, is in
+  [monitoring.md](monitoring.md).
 
 ## Logs and metrics
 
