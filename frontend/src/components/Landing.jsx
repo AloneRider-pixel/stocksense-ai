@@ -304,9 +304,17 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // so nothing is false, but 49 cards read as 49 forecasts made today - which is not what
   // happened. The current slate is the rows the API marks in_current_slate; older rows are
   // listed separately with the dates they are from, and do not count toward the strip.
+  // in_current_slate is the API's own marking: prediction_date equals the newest prediction
+  // date it holds. A single stored row dated ahead of the rest therefore moves the slate date
+  // and reclassifies every genuine row as an earlier call, which after this change could empty
+  // the strip. A slate dated after the newest stored price bar is not credible either - a call
+  // cannot be based on a session with no bar - so in that case the page stops filtering and
+  // shows every stored call rather than presenting one row as today's slate.
   const hasSlateFlag = predictions.some((row) => row.in_current_slate !== undefined);
-  const currentSlate = hasSlateFlag ? predictions.filter((row) => row.in_current_slate) : predictions;
-  const olderRows = hasSlateFlag ? predictions.filter((row) => !row.in_current_slate) : [];
+  const slateAheadOfBars = Boolean(slateDate && newestBar && slateDate > newestBar);
+  const trustSlateFlag = hasSlateFlag && !slateAheadOfBars;
+  const currentSlate = trustSlateFlag ? predictions.filter((row) => row.in_current_slate) : predictions;
+  const olderRows = trustSlateFlag ? predictions.filter((row) => !row.in_current_slate) : [];
   const olderByDate = olderRows.reduce((acc, row) => {
     const day = row.prediction_date || "unknown";
     acc[day] = (acc[day] || 0) + 1;
@@ -559,6 +567,16 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         <p className="muted" data-testid="forecast-record-line">
           {recordLine}
         </p>
+          {slateAheadOfBars && (
+            <p className="stale-banner" role="alert" data-testid="slate-ahead">
+              {`The stored slate is dated ${slateLabel || slateDate}, later than the newest stored price bar (${newestBar ? formatDay(newestBar) : "unknown"}), so this section shows every stored call instead of presenting one date as today's slate.`}
+            </p>
+          )}
+          {currentSlate.length === 0 && predictions.length > 0 && (
+            <p className="warmup-note" role="status" data-testid="slate-empty">
+              No stored call could be attributed to a current run, so none is shown as today's slate. The earlier-calls line below still lists everything that is stored.
+            </p>
+          )}
           <div className="ticker-strip">
             {!loaded && predictions.length === 0 && fallbackSymbols.length === 0 &&
               [0, 1, 2, 3].map((i) => <div className="ticker-card skeleton" key={i} />)}
