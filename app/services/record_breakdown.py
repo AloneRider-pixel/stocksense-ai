@@ -67,7 +67,9 @@ def _model_direction_ok(row: Mapping[str, object]) -> bool | None:
         base = float(row["baseline_close"])
     except (KeyError, TypeError, ValueError):
         return None
-    return (predicted - base > 0) == (actual - base > 0)
+    # a tie counts as up, the same rule _baseline_direction_ok applies, so the two
+    # are scored on one convention instead of penalising the model for a flat call
+    return (predicted - base >= 0) == (actual - base >= 0)
 
 
 def _baseline_direction_ok(row: Mapping[str, object]) -> bool | None:
