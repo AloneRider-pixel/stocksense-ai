@@ -190,17 +190,24 @@ jobs:
           request GET "$API/predictions?limit=100" || { echo "::error::could not read existing predictions (HTTP $CODE)"; exit 1; }
           EXISTING=$(jq -r '.[] | "\(.symbol) \(.prediction_date)"' "$OUT" | sort -u)
 
+          # The provider publishes NSE daily bars unevenly: on 1 January the run wrote a fresh
+          # 31 Dec basis for 3 of these 27 symbols and left 24 a session behind, and the log
+          # only said "ingest 200", which cannot tell "the provider returned nothing" from
+          # "it returned a bar and something dropped it". Log the ingest body, and keep each
+          # symbol's basis so a second pass can retry only the ones that fell behind.
+          : > /tmp/basis.txt
           for S in $SYMBOLS; do
             if ! request POST "$API/stocks/$S/ingest?limit=200"; then
               echo "$S ingest $CODE"; echo "::error::$S ingest returned $CODE"; FAILED=$((FAILED + 1)); continue
             fi
-            echo "$S ingest $CODE"
+            echo "$S ingest $CODE $(jq -c '{fetched,skipped,inserted}' "$OUT" 2>/dev/null || echo '{}')"
             if ! request GET "$API/stocks/$S/history?limit=100"; then
               echo "::error::$S history returned $CODE"; FAILED=$((FAILED + 1)); continue
             fi
             BASIS=$(jq -r '.[-1].date // empty' "$OUT")
             if [ -z "$BASIS" ]; then echo "$S no bars, skipped"; FAILED=$((FAILED + 1)); continue; fi
             if [ -z "$NEWEST" ] || [[ "$BASIS" > "$NEWEST" ]]; then NEWEST=$BASIS; fi
+            echo "$S $BASIS" >> /tmp/basis.txt
             if echo "$EXISTING" | grep -qx "$S $BASIS"; then echo "$S already has a forecast for $BASIS, skipped"; continue; fi
             BODY=$(jq -c --arg s "$S" '{symbol:$s, history:.}' "$OUT")
             if ! request POST "$API/predict" "$BODY"; then
@@ -209,6 +216,46 @@ jobs:
             echo "$S predict $CODE basis $BASIS"
             sleep 2
           done
+
+          # Second pass, once, for symbols still behind the newest basis any symbol reached.
+          # Bounded and idempotent: it re-ingests, re-reads the basis, and predicts only if the
+          # provider has since published the missing session. A run that leaves most of the
+          # slate a session behind is the failure this exists to remove.
+          if [ -s /tmp/basis.txt ]; then
+            MAXBASIS=$(awk '{print $2}' /tmp/basis.txt | sort | tail -1)
+            awk -v m="$MAXBASIS" '$2 < m {print $1}' /tmp/basis.txt > /tmp/laggards.txt || true
+            LAG=$(wc -l < /tmp/laggards.txt | tr -d ' ')
+            echo "newest basis this run: $MAXBASIS; symbols behind it: $LAG"
+            if [ "$LAG" -gt 0 ]; then
+              echo "second pass for: $(tr '\n' ' ' < /tmp/laggards.txt)"
+              sleep 30
+              while read -r S; do
+                [ -z "$S" ] && continue
+                if ! request POST "$API/stocks/$S/ingest?limit=200"; then
+                  echo "  $S retry ingest $CODE"; echo "::error::$S retry ingest returned $CODE"; FAILED=$((FAILED + 1)); continue
+                fi
+                echo "  $S retry ingest $CODE $(jq -c '{fetched,skipped,inserted}' "$OUT" 2>/dev/null || echo '{}')"
+                if ! request GET "$API/stocks/$S/history?limit=100"; then
+                  echo "  $S retry history $CODE"; echo "::error::$S retry history returned $CODE"; FAILED=$((FAILED + 1)); continue
+                fi
+                BASIS2=$(jq -r '.[-1].date // empty' "$OUT")
+                echo "  $S retry basis ${BASIS2:-none}"
+                OLD=$(grep "^$S " /tmp/basis.txt | awk '{print $2}')
+                if [ -n "$BASIS2" ] && [[ "$BASIS2" > "$OLD" ]]; then
+                  if [ -z "$NEWEST" ] || [[ "$BASIS2" > "$NEWEST" ]]; then NEWEST="$BASIS2"; fi
+                  if ! echo "$EXISTING" | grep -qx "$S $BASIS2"; then
+                    BODY=$(jq -c --arg s "$S" '{symbol:$s, history:.}' "$OUT")
+                    if request POST "$API/predict" "$BODY"; then
+                      echo "  $S retry predict $CODE basis $BASIS2"
+                    else
+                      echo "::error::$S retry predict returned $CODE"; FAILED=$((FAILED + 1))
+                    fi
+                  fi
+                fi
+                sleep 2
+              done < /tmp/laggards.txt
+            fi
+          fi
 
           # A green run that wrote nothing because the feed stopped is how three days pass
           # unnoticed. The newest bar seen is compared with the newest session the NSE calendar
