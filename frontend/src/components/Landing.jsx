@@ -288,6 +288,30 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   const demoJudgeable = demoScored != null && demoScored >= MIN_JUDGEABLE_SAMPLE;
   const judgeable = scored >= MIN_JUDGEABLE_SAMPLE;
 
+  // The sentence under STORED FORECASTS has to agree with itself. On 31 Dec it read
+  // "Direction is behind always-up: 51.2% against 51.2%" - the word was a template and
+  // the figures were data, so the page printed the two numbers that disproved the word
+  // in front of them. The word is now derived from the same rounded figures it prints,
+  // so it cannot disagree, and a sample too small to judge is stated as unstated instead
+  // of shown: a cold load painted the signed-in scope's two rows as "2 scored ... 100.0%
+  // against 50.0%" before the demo record arrived.
+  const recordLine = (() => {
+    if (demoPending && !usesDemoRecord) return "Loading the shared demo account's record.";
+    if (scored < MIN_JUDGEABLE_SAMPLE) {
+      return scored > 0
+        ? `${scored} scored forecast${scored === 1 ? "" : "s"} so far; a hit rate needs ${MIN_JUDGEABLE_SAMPLE} before it means anything, so the record stays unstated until then.`
+        : "The forecasts below are stored before their outcomes exist; the record that scores them appears once there are enough of them.";
+    }
+    const miss = overall.baseline_mape_pct != null ? `${Number(overall.baseline_mape_pct).toFixed(2)}%` : "-";
+    const gain = overall.improvement_vs_persistence_pct != null ? `${Number(overall.improvement_vs_persistence_pct).toFixed(1)}%` : "-";
+    const modelDir = overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) : null;
+    const baseDir = overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) : null;
+    const head = `${scored} scored, ${miss} last-close persistence, ${gain} smaller miss than persistence.`;
+    if (modelDir == null || baseDir == null) return head;
+    const word = modelDir === baseDir ? "level with" : Number(modelDir) > Number(baseDir) ? "ahead of" : "behind";
+    return `${head} Direction is ${word} always-up: ${modelDir}% against ${baseDir}%.`;
+  })();
+
   // The panel's figures, each with the window it was computed over, because a drawdown
   // or a comparison without its window is a number nobody can check.
   const demoRisk = demoPortfolio?.risk || {};
@@ -497,9 +521,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         <p className="eyebrow">STORED FORECASTS</p>
         <h2>The forecasts, beside the record that scores them.</h2>
         <p className="muted" data-testid="forecast-record-line">
-          {scored > 0 && overall.directional_accuracy_pct != null
-            ? `${scored} scored, ${overall.baseline_mape_pct != null ? Number(overall.baseline_mape_pct).toFixed(2) + "%" : "—"} last-close persistence, ${overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"} smaller miss than persistence. Direction is behind always-up: ${Number(overall.directional_accuracy_pct).toFixed(1)}% against ${overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"}.`
-            : "The forecasts below are stored before their outcomes exist; the record that scores them appears once there are enough of them."}
+          {recordLine}
         </p>
           <div className="ticker-strip">
             {!loaded && predictions.length === 0 && fallbackSymbols.length === 0 &&
