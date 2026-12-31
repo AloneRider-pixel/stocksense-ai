@@ -103,3 +103,12 @@ def test_flat_call_is_not_a_down_call_when_no_stored_flag_exists():
         "actual_close": 101.0,
     }
     assert _model_direction_ok(tie_on_a_rising_close) is True
+
+    # the other flip: the model called down and the close did not move. The canonical rule
+    # counts a flat close as up, so this call is wrong, and the old fallback counted it right.
+    down_call_against_a_flat_close = {
+        "predicted_close": 99.0,
+        "baseline_close": 100.0,
+        "actual_close": 100.0,
+    }
+    assert _model_direction_ok(down_call_against_a_flat_close) is False
