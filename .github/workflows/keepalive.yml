@@ -75,6 +75,15 @@ jobs:
                 fi
                 echo "backend still starting after ${ELAPSED:-?}s"
                 ;;
+              429)
+                # A 429 is produced by the app itself, so it proves the instance is
+                # awake - which is this workflow's entire job. GitHub's shared runner
+                # IPs trip the API's rate limiter: on 31 Dec three runs in a row died
+                # here on "readiness answered 429" and the instance slept, so a
+                # rate-limited but healthy service was reported as a failure. Keep
+                # the loop going; the ping still warms the instance.
+                echo "backend answered 429 - awake but rate-limiting this IP; continuing"
+                ;;
               *)
                 echo "::error::readiness answered $CODE: $BODY"
                 exit 1
