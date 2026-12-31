@@ -509,6 +509,20 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
                 "Equal rupees into each name at its first stored close in the window, never rebalanced."}{" "}
               {(demoPortfolio.method_notes || [])[0] || ""}
             </p>
+            {/* The worked example is the engine on a basket nobody owns. The same call
+                runs on a visitor's own holdings in the app, and until 31 Dec the page
+                never said so or offered a way in: the paid card promised it "once it
+                ships" while it had already shipped as the app's Portfolio risk tab. */}
+            <p className="muted" data-testid="own-holdings-cta">
+              This is the engine on a stated basket. In the app it runs on your own holdings: paste a broker export
+              and you get your own drawdown, your own concentration, and your basket against the NIFTY 50 over the
+              same window, with the window and the sessions named.
+            </p>
+            <div className="hero-actions">
+              <button className="btn-outline" type="button" onClick={IS_DEMO ? onDemo : onRegister} disabled={demoBusy}>
+                {demoBusy ? "Opening the app..." : "Run it on your own holdings"}
+              </button>
+            </div>
           </>
         ) : (
           <p className="warmup-note" role="status">
@@ -602,7 +616,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
             <p className="price-note">Cancel any time.</p>
             <ul className="price-list">
               <li>Everything in Free</li>
-              <li>Your own holdings in the risk view, once it ships</li>
+              <li>Your own holdings in the risk view - live in the app now</li>
               <li>Drawdown, concentration and the NIFTY comparison on your basket</li>
             </ul>
           </article>
