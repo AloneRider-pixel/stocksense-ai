@@ -122,6 +122,10 @@ def public_portfolio_demo(
     return result
 
 
+# No plan check here on purpose: the paid plan cannot be bought yet, so gating this
+# would take the view away from accounts that can already use it without selling
+# anything. See docs/engineering-decisions.md, "The portfolio risk view is free
+# until a checkout exists", for the gate to add when a checkout exists.
 @router.post("/portfolio/risk", dependencies=[Depends(enforce_rate_limit)])
 def portfolio_risk(
     payload: PortfolioRiskRequest,
