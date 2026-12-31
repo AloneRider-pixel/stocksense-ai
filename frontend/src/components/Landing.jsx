@@ -295,6 +295,25 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // so it cannot disagree, and a sample too small to judge is stated as unstated instead
   // of shown: a cold load painted the signed-in scope's two rows as "2 scored ... 100.0%
   // against 50.0%" before the demo record arrived.
+  // The strip has to show the slate the loop actually wrote. On 1 January it showed 49 cards
+  // of which 22 were three weeks old: the loop covers 27 symbols, and the stored rows also
+  // hold 22 from an earlier universe that nothing refreshes. Each row carries its own date,
+  // so nothing is false, but 49 cards read as 49 forecasts made today - which is not what
+  // happened. The current slate is the rows the API marks in_current_slate; older rows are
+  // listed separately with the dates they are from, and do not count toward the strip.
+  const hasSlateFlag = predictions.some((row) => row.in_current_slate !== undefined);
+  const currentSlate = hasSlateFlag ? predictions.filter((row) => row.in_current_slate) : predictions;
+  const olderRows = hasSlateFlag ? predictions.filter((row) => !row.in_current_slate) : [];
+  const olderByDate = olderRows.reduce((acc, row) => {
+    const day = row.prediction_date || "unknown";
+    acc[day] = (acc[day] || 0) + 1;
+    return acc;
+  }, {});
+  const olderSummary = Object.entries(olderByDate)
+    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+    .map(([day, count]) => `${count} from ${fmtDay(day)}`)
+    .join(", ");
+
   const recordLine = (() => {
     if (demoPending && !usesDemoRecord) return "Loading the shared demo account's record.";
     if (scored < MIN_JUDGEABLE_SAMPLE) {
@@ -540,8 +559,8 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           <div className="ticker-strip">
             {!loaded && predictions.length === 0 && fallbackSymbols.length === 0 &&
               [0, 1, 2, 3].map((i) => <div className="ticker-card skeleton" key={i} />)}
-            {predictions.length > 0
-              ? (showAll ? predictions : predictions.slice(0, 12)).map((p) => (
+            {currentSlate.length > 0
+              ? (showAll ? currentSlate : currentSlate.slice(0, 12)).map((p) => (
                   <div className="ticker-card" key={p.symbol}>
                     <span className="ticker-symbol">{p.symbol}</span>
                     <strong>{fmtPct(p.expected_change_pct)}</strong>
@@ -562,10 +581,17 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
                   </div>
                 ))}
           </div>
-          {predictions.length > 12 && (
+          {currentSlate.length > 12 && (
             <button className="btn-ghost" onClick={() => setShowAll((v) => !v)}>
-              {showAll ? "Show fewer" : `Show all ${predictions.length} stored forecasts`}
+              {showAll
+                ? "Show fewer"
+                : `Show all ${currentSlate.length} forecasts from the ${slateLabel || "current"} run`}
             </button>
+          )}
+          {olderRows.length > 0 && (
+            <p className="ticker-source" data-testid="older-rows-note">
+              {`${olderRows.length} further stored forecast${olderRows.length === 1 ? "" : "s"} from earlier sessions stay in the record but are not part of the ${slateLabel || "current"} run: ${olderSummary}. They are older calls kept because they were stored then, not forecasts made today.`}
+            </p>
           )}
           <p className="ticker-source">
             {(() => {
