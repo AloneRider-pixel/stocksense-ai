@@ -134,6 +134,9 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // so the first screen can show what the product measures without a signup.
   const [demoPortfolio, setDemoPortfolio] = useState(null);
   const [showAll, setShowAll] = useState(false);
+  // Earlier calls stay reachable but out of the way: the page answers "what does this
+  // think today", and the record holds what it thought before.
+  const [showOlder, setShowOlder] = useState(false);
   const [warming, setWarming] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const warmTimer = useRef(null);
@@ -295,6 +298,33 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // so it cannot disagree, and a sample too small to judge is stated as unstated instead
   // of shown: a cold load painted the signed-in scope's two rows as "2 scored ... 100.0%
   // against 50.0%" before the demo record arrived.
+  // The strip has to show the slate the loop actually wrote. On 1 January it showed 49 cards
+  // of which 22 were three weeks old: the loop covers 27 symbols, and the stored rows also
+  // hold 22 from an earlier universe that nothing refreshes. Each row carries its own date,
+  // so nothing is false, but 49 cards read as 49 forecasts made today - which is not what
+  // happened. The current slate is the rows the API marks in_current_slate; older rows are
+  // listed separately with the dates they are from, and do not count toward the strip.
+  // in_current_slate is the API's own marking: prediction_date equals the newest prediction
+  // date it holds. A single stored row dated ahead of the rest therefore moves the slate date
+  // and reclassifies every genuine row as an earlier call, which after this change could empty
+  // the strip. A slate dated after the newest stored price bar is not credible either - a call
+  // cannot be based on a session with no bar - so in that case the page stops filtering and
+  // shows every stored call rather than presenting one row as today's slate.
+  const hasSlateFlag = predictions.some((row) => row.in_current_slate !== undefined);
+  const slateAheadOfBars = Boolean(slateDate && newestBar && slateDate > newestBar);
+  const trustSlateFlag = hasSlateFlag && !slateAheadOfBars;
+  const currentSlate = trustSlateFlag ? predictions.filter((row) => row.in_current_slate) : predictions;
+  const olderRows = trustSlateFlag ? predictions.filter((row) => !row.in_current_slate) : [];
+  const olderByDate = olderRows.reduce((acc, row) => {
+    const day = row.prediction_date || "unknown";
+    acc[day] = (acc[day] || 0) + 1;
+    return acc;
+  }, {});
+  const olderSummary = Object.entries(olderByDate)
+    .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+    .map(([day, count]) => `${count} from ${fmtDay(day)}`)
+    .join(", ");
+
   const recordLine = (() => {
     if (demoPending && !usesDemoRecord) return "Loading the shared demo account's record.";
     if (scored < MIN_JUDGEABLE_SAMPLE) {
@@ -537,11 +567,21 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         <p className="muted" data-testid="forecast-record-line">
           {recordLine}
         </p>
+          {slateAheadOfBars && (
+            <p className="stale-banner" role="alert" data-testid="slate-ahead">
+              {`The stored slate is dated ${slateLabel || slateDate}, later than the newest stored price bar (${newestBar ? formatDay(newestBar) : "unknown"}), so this section shows every stored call instead of presenting one date as today's slate.`}
+            </p>
+          )}
+          {currentSlate.length === 0 && predictions.length > 0 && (
+            <p className="warmup-note" role="status" data-testid="slate-empty">
+              No stored call could be attributed to a current run, so none is shown as today's slate. The earlier-calls line below still lists everything that is stored.
+            </p>
+          )}
           <div className="ticker-strip">
             {!loaded && predictions.length === 0 && fallbackSymbols.length === 0 &&
               [0, 1, 2, 3].map((i) => <div className="ticker-card skeleton" key={i} />)}
-            {predictions.length > 0
-              ? (showAll ? predictions : predictions.slice(0, 12)).map((p) => (
+            {currentSlate.length > 0
+              ? (showAll ? currentSlate : currentSlate.slice(0, 12)).map((p) => (
                   <div className="ticker-card" key={p.symbol}>
                     <span className="ticker-symbol">{p.symbol}</span>
                     <strong>{fmtPct(p.expected_change_pct)}</strong>
@@ -562,10 +602,39 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
                   </div>
                 ))}
           </div>
-          {predictions.length > 12 && (
+          {currentSlate.length > 12 && (
             <button className="btn-ghost" onClick={() => setShowAll((v) => !v)}>
-              {showAll ? "Show fewer" : `Show all ${predictions.length} stored forecasts`}
+              {showAll
+                ? "Show fewer"
+                : `Show all ${currentSlate.length} forecasts from the ${slateLabel || "current"} run`}
             </button>
+          )}
+          {olderRows.length > 0 && (
+            <p className="ticker-source" data-testid="older-rows-note">
+              {`Earlier calls from previous sessions are kept in the record, not shown as today's slate.`}{" "}
+              <button className="btn-ghost" type="button" onClick={() => setShowOlder((v) => !v)}>
+                {showOlder ? "Hide earlier calls" : `Show ${olderRows.length} earlier calls`}
+              </button>
+            </p>
+          )}
+          {showOlder && olderRows.length > 0 && (
+            <>
+              <p className="ticker-source" data-testid="older-rows-breakdown">
+                {`Older stored calls, by the session they were made from: ${olderSummary}. Each one is scored where it falls in the record.`}
+              </p>
+              <div className="ticker-strip">
+                {olderRows.map((p) => (
+                  <div className="ticker-card" key={`${p.symbol}-${p.prediction_date}`}>
+                    <span className="ticker-symbol">{p.symbol}</span>
+                    <strong>{fmtPct(p.expected_change_pct)}</strong>
+                    <span className={(p.expected_change_pct ?? 0) >= 0 ? "positive" : "negative"}>
+                      predicted {p.prediction_date}
+                    </span>
+                    <small>{slateNote(p, latest?.slate_date)}</small>
+                  </div>
+                ))}
+              </div>
+            </>
           )}
           <p className="ticker-source">
             {(() => {
