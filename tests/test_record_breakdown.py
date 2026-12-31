@@ -86,3 +86,29 @@ def test_concentration_names_the_symbols_that_carry_the_advantage():
 def test_breakdown_is_json_serialisable():
     rows = [_row("AAA", "2026-12-01", "2026-12-02", 100.0, 101.0, 100.0, True)]
     json.dumps(slate_breakdown(rows))
+
+
+def test_flat_call_is_not_a_down_call_when_no_stored_flag_exists():
+    """A row without a stored direction_correct falls back to the recomputation.
+
+    The stored flag at app/db/repository.py:400 counts a tie as up on both sides. The fallback
+    has to use the same rule, or the same row is scored differently depending on whether its
+    flag was stored.
+    """
+    from app.services.record_breakdown import _model_direction_ok
+
+    tie_on_a_rising_close = {
+        "predicted_close": 100.0,
+        "baseline_close": 100.0,
+        "actual_close": 101.0,
+    }
+    assert _model_direction_ok(tie_on_a_rising_close) is True
+
+    # the other flip: the model called down and the close did not move. The canonical rule
+    # counts a flat close as up, so this call is wrong, and the old fallback counted it right.
+    down_call_against_a_flat_close = {
+        "predicted_close": 99.0,
+        "baseline_close": 100.0,
+        "actual_close": 100.0,
+    }
+    assert _model_direction_ok(down_call_against_a_flat_close) is False
