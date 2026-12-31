@@ -231,9 +231,13 @@ jobs:
               sleep 30
               while read -r S; do
                 [ -z "$S" ] && continue
-                if ! request POST "$API/stocks/$S/ingest?limit=200"; then echo "  $S retry ingest $CODE"; continue; fi
+                if ! request POST "$API/stocks/$S/ingest?limit=200"; then
+                  echo "  $S retry ingest $CODE"; echo "::error::$S retry ingest returned $CODE"; FAILED=$((FAILED + 1)); continue
+                fi
                 echo "  $S retry ingest $CODE $(jq -c '{fetched,skipped,inserted}' "$OUT" 2>/dev/null || echo '{}')"
-                if ! request GET "$API/stocks/$S/history?limit=100"; then echo "  $S retry history $CODE"; continue; fi
+                if ! request GET "$API/stocks/$S/history?limit=100"; then
+                  echo "  $S retry history $CODE"; echo "::error::$S retry history returned $CODE"; FAILED=$((FAILED + 1)); continue
+                fi
                 BASIS2=$(jq -r '.[-1].date // empty' "$OUT")
                 echo "  $S retry basis ${BASIS2:-none}"
                 OLD=$(grep "^$S " /tmp/basis.txt | awk '{print $2}')
