@@ -56,8 +56,8 @@ try {
     await page.getByRole('button',{name:'Live dashboard'}).waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem('stocksense_token')),'offline-fixture');
     // Signing in is still reachable from the page's own header.
-    await page.getByRole('button',{name:'Sign in',exact:true}).click();
-    await page.getByRole('button',{name:'Sign in',exact:true}).last().waitFor();
+    await page.getByRole('button',{name:'Sign in',exact:true}).first().click();
+    await page.getByLabel('Email').waitFor();
   });
   await scenario('401 clears invalid token and returns to landing', async page => {
     await page.route('**/api/v1/**',route=>route.fulfill({status:401,json:{error:{message:'Expired fixture'}},headers:{'access-control-allow-origin':'*'}}));
