@@ -324,14 +324,30 @@ def test_target_session_skips_a_listed_nse_holiday(session_factory):
     assert row.target_date == date(2026, 12, 28)
 
 
-def test_an_uncovered_calendar_year_fails_closed(session_factory):
-    """The static list stops at 2026, so a 2027 target is refused, not guessed."""
+def test_a_sourced_calendar_year_is_forecast(session_factory):
+    """2027 is sourced from the exchange's list, so its first session is a target, not a skip."""
     session = session_factory()
     _seed(session, "INFY", end=date(2026, 12, 31))
 
     summary = generate_daily_slate(
         session,
         now=datetime(2026, 12, 31, 22, 45, tzinfo=IST),
+        predictor=StubPredictor(),
+        symbols=["INFY"],
+    )
+
+    assert summary["stored"] == 1
+    assert _slate_rows(session)[0].target_date == date(2027, 1, 1)
+
+
+def test_an_uncovered_calendar_year_fails_closed(session_factory):
+    """The sourced lists stop at 2027, so a 2028 target is refused, not guessed."""
+    session = session_factory()
+    _seed(session, "INFY", end=date(2027, 12, 31))
+
+    summary = generate_daily_slate(
+        session,
+        now=datetime(2027, 12, 31, 22, 45, tzinfo=IST),
         predictor=StubPredictor(),
         symbols=["INFY"],
     )
