@@ -221,6 +221,8 @@ jobs:
           # Bounded and idempotent: it re-ingests, re-reads the basis, and predicts only if the
           # provider has since published the missing session. A run that leaves most of the
           # slate a session behind is the failure this exists to remove.
+          RETRIED=0
+          LAG=0
           if [ -s /tmp/basis.txt ]; then
             MAXBASIS=$(awk '{print $2}' /tmp/basis.txt | sort | tail -1)
             awk -v m="$MAXBASIS" '$2 < m {print $1}' /tmp/basis.txt > /tmp/laggards.txt || true
@@ -246,6 +248,7 @@ jobs:
                   if ! echo "$EXISTING" | grep -qx "$S $BASIS2"; then
                     BODY=$(jq -c --arg s "$S" '{symbol:$s, history:.}' "$OUT")
                     if request POST "$API/predict" "$BODY"; then
+                      RETRIED=$((RETRIED + 1))
                       echo "  $S retry predict $CODE basis $BASIS2"
                     else
                       echo "::error::$S retry predict returned $CODE"; FAILED=$((FAILED + 1))
@@ -256,6 +259,12 @@ jobs:
               done < /tmp/laggards.txt
             fi
           fi
+
+          # One line that states what this run did, so the next reader does not have to
+          # reconstruct it from step timings: how many symbols were asked for, how many came
+          # back with a basis, the newest basis, how many were behind it, how many retries
+          # wrote a forecast, and how many failures were counted.
+          echo "loop summary: asked=$(echo $SYMBOLS | wc -w) with_basis=$(wc -l < /tmp/basis.txt | tr -d ' ') newest_basis=${NEWEST:-none} laggards=$LAG retried=$RETRIED failed=$FAILED"
 
           # A green run that wrote nothing because the feed stopped is how three days pass
           # unnoticed. The newest bar seen is compared with the newest session the NSE calendar
