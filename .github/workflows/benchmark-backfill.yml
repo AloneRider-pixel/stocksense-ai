@@ -33,14 +33,18 @@ jobs:
           set -euo pipefail
           # A cold instance answers 503 while it warms up, so retry before giving up.
           for attempt in $(seq 1 6); do
-            body=$(curl -sS -m 120 -X POST https://stocksense-ai-zvo7.onrender.com/api/v1/auth/demo || true)
+            code=$(curl -sS -m 120 -o /tmp/demo.json -w '%{http_code}' \
+              -X POST https://stocksense-ai-zvo7.onrender.com/api/v1/auth/demo || echo 000)
+            body=$(cat /tmp/demo.json 2>/dev/null || true)
             token=$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
             if [ -n "$token" ]; then
+              # Never print the token itself; the log is public on a public repo.
+              echo "attempt $attempt: HTTP $code, token received"
               echo "token=$token" >> "$GITHUB_OUTPUT"
               echo "signed in on attempt $attempt"
               exit 0
             fi
-            echo "attempt $attempt: no token yet, waiting"
+            echo "attempt $attempt: HTTP $code, no token; body: $(printf '%s' "$body" | head -c 300)"
             sleep 30
           done
           echo "could not sign in to the demo account" >&2
