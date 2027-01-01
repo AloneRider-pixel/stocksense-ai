@@ -20,7 +20,7 @@ import csv
 import io
 import zipfile
 from dataclasses import dataclass, field
-from typing import Callable, Iterable
+from typing import Callable
 
 from app.market_data.base import MarketBar
 
