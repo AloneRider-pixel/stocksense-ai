@@ -338,8 +338,24 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
     const baseDir = overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) : null;
     const head = `${scored} scored, ${miss} last-close persistence, ${gain} smaller miss than persistence.`;
     if (modelDir == null || baseDir == null) return head;
-    const word = modelDir === baseDir ? "level with" : Number(modelDir) > Number(baseDir) ? "ahead of" : "behind";
-    return `${head} Direction is ${word} always-up: ${modelDir}% against ${baseDir}%.`;
+    // Direction needs the margin, not just the sign. 52.1% against 51.5% on 167 scored is a
+    // 0.6-point gap, and calling that "ahead" claims a skill the sample cannot support; the
+    // same template called a tie "behind" the day before. The word now follows the gap
+    // against the standard error of the difference between two proportions over this sample
+    // - unpaired, because the page does not hold the discordant-pair counts a paired test
+    // needs, so the band errs wide - and the sentence prints the gap and the band, so the
+    // adjective cannot lie in either direction.
+    const gapPp = Number(modelDir) - Number(baseDir);
+    const pModel = Number(modelDir) / 100;
+    const pBase = Number(baseDir) / 100;
+    const noisePp = scored > 0 ? 100 * Math.sqrt((pModel * (1 - pModel) + pBase * (1 - pBase)) / scored) : null;
+    const withinNoise = noisePp != null && Math.abs(gapPp) < noisePp;
+    const word = withinNoise ? "level with" : gapPp > 0 ? "ahead of" : "behind";
+    const margin =
+      noisePp != null
+        ? ` - a ${Math.abs(gapPp).toFixed(1)}-point gap, ${withinNoise ? "smaller than" : "larger than"} the ${noisePp.toFixed(1)}-point standard error for ${scored} scored forecasts.`
+        : ".";
+    return `${head} Direction is ${word} always-up: ${modelDir}% against ${baseDir}%${margin}`;
   })();
 
   // The panel's figures, each with the window it was computed over, because a drawdown
