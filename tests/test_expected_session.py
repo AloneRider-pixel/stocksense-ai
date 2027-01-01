@@ -27,8 +27,19 @@ def test_a_weekend_falls_back_to_friday():
 
 
 def test_a_year_without_a_sourced_calendar_fails_closed():
+    # 2026 and 2027 are sourced from the exchange's published lists; 2028 is not,
+    # and an unsourced year must fail closed rather than guess that a weekday trades.
     with pytest.raises(SystemExit):
-        newest_expected_session(datetime(2027, 1, 5, 18, 0, tzinfo=IST))
+        newest_expected_session(datetime(2028, 1, 5, 18, 0, tzinfo=IST))
+
+
+def test_a_sourced_2027_weekday_expects_that_day():
+    assert newest_expected_session(datetime(2027, 1, 5, 18, 0, tzinfo=IST)).isoformat() == "2027-01-05"
+
+
+def test_a_listed_2027_holiday_falls_back_to_the_session_before_it():
+    # 26 January 2027 is Republic Day on the exchange's 2027 list.
+    assert newest_expected_session(datetime(2027, 1, 26, 18, 0, tzinfo=IST)).isoformat() == "2027-01-25"
 
 
 def test_naive_timestamps_are_refused():
