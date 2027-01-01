@@ -302,6 +302,21 @@ aside nav a.active, aside nav a:hover, aside nav button.active, aside nav button
 .table .row { padding: 12px; background: #101d33; border-radius: 10px; font-size: 13px; color: #a4b5c8; align-items: center; }
 .empty { padding: 30px 8px; text-align: center; color: #637891; }
 
+.session-notice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  background: #131a26;
+  color: #b9c8e2;
+  border-bottom: 1px solid #24304a;
+}
+.session-notice button { padding: 5px 12px; font-size: 12px; }
+
 .demo-banner {
   position: sticky;
   top: 0;

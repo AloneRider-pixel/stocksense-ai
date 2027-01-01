@@ -41,10 +41,10 @@ export default function App() {
     setBooting(true);
     const timer = setTimeout(() => {
       if (!active) return;
-      setBootError("The server is taking too long to check your saved login. Your session has not been cleared. Retry, or continue to the sign-in page.");
+      setBootError("The server is taking a while to check your saved login. Your session has not been cleared.");
       setBooting(false);
       controller.abort();
-    }, 12000);
+    }, 8000);
     api("/auth/me", { signal: controller.signal })
       .then((me) => {
         if (!active || controller.signal.aborted) return;
@@ -56,7 +56,11 @@ export default function App() {
         if (error.status === 401) {
           clearToken();
         } else {
-          setBootError("We could not check your saved login. Your session has not been cleared. Retry, or continue to the sign-in page.");
+          // A check that could not be made is not a session that ended. Keep the token and say
+          // so, but never let it stand between a visitor and the public page: the record, the
+          // forecasts and the pricing need no account, and an error wall in front of them is a
+          // worse answer than the page with one honest line above it.
+          setBootError("We could not check your saved login just now. Your session has not been cleared.");
         }
       })
       .finally(() => {
@@ -149,24 +153,6 @@ export default function App() {
     return <div className="boot-screen">Loading StockSense AI…</div>;
   }
 
-  if (bootError) {
-    return (
-      <main className="boot-screen">
-        <section className="boot-recovery" aria-labelledby="boot-recovery-title">
-          <h1 id="boot-recovery-title">We could not restore your session yet</h1>
-          <p role="alert">{bootError}</p>
-          <button className="btn-primary" type="button" onClick={() => setBootAttempt((attempt) => attempt + 1)}>Retry connection</button>
-          <button className="btn-outline" type="button" onClick={() => {
-            clearToken();
-            setBootError("");
-            setAuthMode("login");
-            setView("auth");
-          }}>Continue to sign in</button>
-        </section>
-      </main>
-    );
-  }
-
   if (view === "app" && user) {
     return (
       <>
@@ -200,21 +186,28 @@ export default function App() {
   }
 
   return (
-    <Landing
-      onSignIn={() => {
-        setAuthMode("login");
-        setAuthError("");
-        setView("auth");
-      }}
-      onRegister={() => {
-        setAuthMode("register");
-        setAuthError("");
-        setView("auth");
-      }}
-      onDemo={exploreDemo}
-      demoBusy={busy}
-      demoError={demoError}
-    />
+    <>
+      {bootError && (
+        <div className="session-notice" role="status">
+          <span>{bootError}</span>
+          <button className="btn-outline" type="button" onClick={() => setBootAttempt((attempt) => attempt + 1)}>Check again</button>
+        </div>
+      )}
+      <Landing
+        onSignIn={() => {
+          setAuthMode("login");
+          setAuthError("");
+          setView("auth");
+        }}
+        onRegister={() => {
+          setAuthMode("register");
+          setAuthError("");
+          setView("auth");
+        }}
+        onDemo={exploreDemo}
+        demoBusy={busy}
+        demoError={demoError}
+      />
+    </>
   );
-                                  }
-
+}

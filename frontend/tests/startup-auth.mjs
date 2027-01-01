@@ -29,7 +29,7 @@ async function scenario(name, test) {
   finally { await context.close(); }
 }
 try {
-  await scenario('timeout preserves session, shows recovery, retry succeeds', async page => {
+  await scenario('timeout preserves session, shows the page with a notice, retry succeeds', async page => {
     let retry = false;
     await page.route('**/api/v1/**', async route => {
       if (!retry) return;
@@ -37,24 +37,27 @@ try {
     });
     await page.goto(base);
     await page.getByText('Loading StockSense AI…').waitFor();
-    await page.clock.runFor(12010);
-    await page.getByRole('heading',{name:'We could not restore your session yet'}).waitFor();
+    await page.clock.runFor(8010);
+    // The public page is not held hostage by a check that could not be made.
+    await page.getByRole('button',{name:'Live dashboard'}).waitFor();
+    await page.getByText('Your session has not been cleared').waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem('stocksense_token')),'offline-fixture');
     if(process.env.EVIDENCE_DIR) await page.screenshot({path:`${process.env.EVIDENCE_DIR}/startup-timeout-desktop.png`});
     await page.setViewportSize({width:390,height:844});
     if(process.env.EVIDENCE_DIR) await page.screenshot({path:`${process.env.EVIDENCE_DIR}/startup-timeout-mobile.png`});
     retry = true;
-    await page.getByRole('button',{name:'Retry connection'}).click();
+    await page.getByRole('button',{name:'Check again'}).click();
     await page.getByRole('button',{name:'Sign out'}).waitFor();
   });
-  await scenario('network failure preserves session; explicit sign-in clears it', async page => {
+  await scenario('network failure preserves session and still shows the page', async page => {
     await page.route('**/api/v1/**',route=>route.abort('failed'));
     await page.goto(base);
-    await page.getByRole('button',{name:'Continue to sign in'}).waitFor();
+    await page.getByRole('button',{name:'Check again'}).waitFor();
+    await page.getByRole('button',{name:'Live dashboard'}).waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem('stocksense_token')),'offline-fixture');
-    await page.getByRole('button',{name:'Continue to sign in'}).click();
-    assert.equal(await page.evaluate(()=>localStorage.getItem('stocksense_token')),null);
-    await page.getByRole('button',{name:'Sign in',exact:true}).waitFor();
+    // Signing in is still reachable from the page's own header.
+    await page.getByRole('button',{name:'Sign in',exact:true}).first().click();
+    await page.getByLabel('Email').waitFor();
   });
   await scenario('401 clears invalid token and returns to landing', async page => {
     await page.route('**/api/v1/**',route=>route.fulfill({status:401,json:{error:{message:'Expired fixture'}},headers:{'access-control-allow-origin':'*'}}));
@@ -65,7 +68,8 @@ try {
   await scenario('server 500 does not discard a saved session', async page => {
     await page.route('**/api/v1/**',route=>route.fulfill({status:500,json:{error:{message:'Unavailable fixture'}},headers:{'access-control-allow-origin':'*'}}));
     await page.goto(base);
-    await page.getByRole('button',{name:'Retry connection'}).waitFor();
+    await page.getByRole('button',{name:'Check again'}).waitFor();
+    await page.getByRole('button',{name:'Live dashboard'}).waitFor();
     assert.equal(await page.evaluate(()=>localStorage.getItem('stocksense_token')),'offline-fixture');
   });
   await scenario('historical versions and pooled-metric limits remain visible', async page => {
