@@ -31,11 +31,31 @@ jobs:
         id: auth
         run: |
           set -euo pipefail
-          # A cold instance answers 503 while it warms up, so retry before giving up.
-          for attempt in $(seq 1 6); do
-            code=$(curl -sS -m 120 -o /tmp/demo.json -w '%{http_code}' \
+          # Two different failures, two different waits.
+          #
+          # 503 (or a proxy 000) is a cold instance: Render spins a free service down
+          # and the first request takes about a minute to answer, so retrying every
+          # 30 seconds is right and the budget needs to cover more than one warm-up.
+          #
+          # 429 is the API's own rate limiter answering. It is per client IP -
+          # `enforce_public_rate_limit` keys on `ip:{host}` - and GitHub's hosted
+          # runners share a small pool of addresses, so a runner is not a normal
+          # client: on 31 December this API answered 429 to a runner's readiness
+          # probe while the service was demonstrably awake. Retrying inside the
+          # window is what keeps the address limited, so wait out the window the
+          # response names in Retry-After instead of hammering it.
+          started=$(date +%s)
+          attempt=0
+          while [ "$attempt" -lt 10 ]; do
+            attempt=$((attempt + 1))
+            if [ $(( $(date +%s) - started )) -gt 600 ]; then
+              echo "sign-in budget spent after $(( $(date +%s) - started ))s" >&2
+              break
+            fi
+            code=$(curl -sS -m 120 -D /tmp/demo.h -o /tmp/demo.json -w '%{http_code}' \
               -X POST https://stocksense-ai-zvo7.onrender.com/api/v1/auth/demo || echo 000)
             body=$(cat /tmp/demo.json 2>/dev/null || true)
+            retry_after=$(awk 'BEGIN{IGNORECASE=1} /^retry-after:/ {gsub("\r","",$2); print $2}' /tmp/demo.h 2>/dev/null | tail -n1)
             token=$(printf '%s' "$body" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("access_token",""))' 2>/dev/null || true)
             if [ -n "$token" ]; then
               # Never print the token itself; the log is public on a public repo.
@@ -45,7 +65,18 @@ jobs:
               exit 0
             fi
             echo "attempt $attempt: HTTP $code, no token; body: $(printf '%s' "$body" | head -c 300)"
-            sleep 30
+            case "$code" in
+              429)
+                wait_s=${retry_after:-120}
+                case "$wait_s" in (*[!0-9]*|'') wait_s=120 ;; esac
+                if [ "$wait_s" -gt 300 ]; then wait_s=300; fi
+                echo "rate limited; waiting ${wait_s}s as the response asks"
+                sleep "$wait_s"
+                ;;
+              *)
+                sleep 30
+                ;;
+            esac
           done
           echo "could not sign in to the demo account" >&2
           exit 1
