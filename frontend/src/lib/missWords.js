@@ -1,0 +1,13 @@
+// The comparison word has to follow the sign of the number, not the template's assumption
+// that an improvement is always an improvement. On 2 January 2027 the figure went negative
+// for the first time and the page printed "-1.0% smaller miss than persistence", which says
+// the opposite of what the number means, in front of any visitor reading the record line.
+// A negative improvement is a larger miss, so the sentence says "larger".
+export function missComparison(gainPct) {
+  if (gainPct == null || Number.isNaN(Number(gainPct))) return "no miss comparison against persistence";
+  const gain = Number(gainPct);
+  // Anything that rounds to 0.0 at one decimal is not a direction, it is a tie.
+  if (Math.abs(gain) < 0.05) return "the same miss as persistence";
+  const size = Math.abs(gain).toFixed(1);
+  return gain > 0 ? `a ${size}% smaller miss than persistence` : `a ${size}% larger miss than persistence`;
+}
