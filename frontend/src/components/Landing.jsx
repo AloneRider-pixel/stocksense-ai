@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { missComparison, missParts } from "../lib/missWords";
+import { directionSentence, missComparison, missParts } from "../lib/missWords";
 import { GITHUB_URL, IS_DEMO } from "../config";
 import Brand from "./Brand";
 import bundled from "../data/lastGood.json";
@@ -264,10 +264,16 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
   // and the live read replaces it the moment it arrives.
   const savedDemo = (saved && saved.demo_accuracy && saved.demo_accuracy.overall) || null;
   const savedDemoHasFigures = (savedDemo?.evaluated_predictions || 0) > 0;
+  // A saved copy is shown only once the live read has finished without a demo figure - not
+  // while it is still in flight. On 2 January a cold load painted 164 scored at 51.2% against
+  // 51.2% and then replaced it with 200 at 48.0% against 52.0% a minute later: the first
+  // numbers a stranger read were two days old, and the fresh ones arrived as a correction to
+  // something they had already taken in. A record that loads once is worth more than a record
+  // that fills the first second with stale figures.
   const demoOverallShown =
     (demoOverall?.evaluated_predictions || 0) > 0
       ? demoOverall
-      : demoPending && savedDemoHasFigures
+      : !demoPending && savedDemoHasFigures
         ? savedDemo
         : null;
   const demoFromSaved = demoOverallShown != null && demoOverallShown === savedDemo;
@@ -337,28 +343,10 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
     // The adjective follows the sign, not the template: a negative improvement is a larger
     // miss, and the page printed "-1.0% smaller miss than persistence" until this changed.
     const gain = missComparison(overall.improvement_vs_persistence_pct);
-    const modelDir = overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) : null;
-    const baseDir = overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) : null;
     const head = `${scored} scored, ${miss} last-close persistence, ${gain}.`;
-    if (modelDir == null || baseDir == null) return head;
-    // Direction needs the margin, not just the sign. 52.1% against 51.5% on 167 scored is a
-    // 0.6-point gap, and calling that "ahead" claims a skill the sample cannot support; the
-    // same template called a tie "behind" the day before. The word now follows the gap
-    // against the standard error of the difference between two proportions over this sample
-    // - unpaired, because the page does not hold the discordant-pair counts a paired test
-    // needs, so the band errs wide - and the sentence prints the gap and the band, so the
-    // adjective cannot lie in either direction.
-    const gapPp = Number(modelDir) - Number(baseDir);
-    const pModel = Number(modelDir) / 100;
-    const pBase = Number(baseDir) / 100;
-    const noisePp = scored > 0 ? 100 * Math.sqrt((pModel * (1 - pModel) + pBase * (1 - pBase)) / scored) : null;
-    const withinNoise = noisePp != null && Math.abs(gapPp) < noisePp;
-    const word = withinNoise ? "level with" : gapPp > 0 ? "ahead of" : "behind";
-    const margin =
-      noisePp != null
-        ? ` - a ${Math.abs(gapPp).toFixed(1)}-point gap, ${withinNoise ? "smaller than" : "larger than"} the ${noisePp.toFixed(1)}-point standard error for ${scored} scored forecasts.`
-        : ".";
-    return `${head} Direction is ${word} always-up: ${modelDir}% against ${baseDir}%${margin}`;
+    const direction = directionSentence(overall.directional_accuracy_pct, overall.baseline_directional_accuracy_pct, scored);
+    if (direction == null) return head;
+    return `${head} ${direction}`;
   })();
 
   // The panel's figures, each with the window it was computed over, because a drawdown
@@ -452,8 +440,8 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
           <p className="hero-evidence-secondary">
             {scored > 0 && !judgeable
               ? `Direction is not shown on ${scored} scored forecast${scored === 1 ? "" : "s"}: a hit rate needs ${MIN_JUDGEABLE_SAMPLE} before it means anything.`
-              : scored > 0 && overall.directional_accuracy_pct != null
-              ? `Direction, shown for completeness: ${Number(overall.directional_accuracy_pct).toFixed(1)}% model vs ${overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) + "%" : "—"} always-up over the same ${scored} - ${overall.directional_accuracy_pct === overall.baseline_directional_accuracy_pct ? "a tie, so direction alone is no evidence of skill here" : overall.baseline_directional_accuracy_pct != null && overall.directional_accuracy_pct < overall.baseline_directional_accuracy_pct ? "behind the always-up baseline, so the model loses to a coin-flip rule and direction is no evidence of skill here" : "not a like-for-like skill claim on its own"}.`
+              : scored > 0 && directionSentence(overall.directional_accuracy_pct, overall.baseline_directional_accuracy_pct, scored) != null
+              ? directionSentence(overall.directional_accuracy_pct, overall.baseline_directional_accuracy_pct, scored)
               : "Direction has no scored forecasts to compare yet."}
           </p>
           {breakdown?.newest_slate && breakdown.newest_slate.scored >= 5 && (

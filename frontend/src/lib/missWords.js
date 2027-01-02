@@ -27,3 +27,28 @@ export function missParts(gainPct) {
     label: gain > 0 ? "smaller miss than persistence" : "larger miss than persistence",
   };
 }
+
+// One sentence, used everywhere the page states the direction record. The hero used to say
+// "the model loses to a coin-flip rule and direction is no evidence of skill here" while the
+// track-record block said "level with always-up ... smaller than the standard error" - two
+// defensible sentences that a reader scrolling the page sees disagreeing about the same
+// number, which reads as spin. The frame is now the one that is true in both directions:
+// say the sign first, then say whether the gap clears the noise at this sample.
+export function directionSentence(modelPct, basePct, scored) {
+  if (modelPct == null || basePct == null || !scored) return null;
+  const model = Number(modelPct);
+  const base = Number(basePct);
+  if (!Number.isFinite(model) || !Number.isFinite(base)) return null;
+  const gap = model - base;
+  const pModel = model / 100;
+  const pBase = base / 100;
+  const noisePp = 100 * Math.sqrt((pModel * (1 - pModel) + pBase * (1 - pBase)) / scored);
+  const withinNoise = Math.abs(gap) < noisePp;
+  const word = gap > 0 ? "ahead of" : gap < 0 ? "behind" : "level with";
+  return (
+    `Direction is ${word} always-up: ${model.toFixed(1)}% against ${base.toFixed(1)}% - ` +
+    `a ${Math.abs(gap).toFixed(1)}-point gap, ${withinNoise ? "smaller" : "larger"} than the ` +
+    `${noisePp.toFixed(1)}-point standard error for ${scored} scored forecasts, so the difference ` +
+    `is ${withinNoise ? "inside" : "outside"} the noise at this sample.`
+  );
+}
