@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { missComparison } from "../lib/missWords";
+import { missComparison, missParts } from "../lib/missWords";
 import { GITHUB_URL, IS_DEMO } from "../config";
 import Brand from "./Brand";
 import bundled from "../data/lastGood.json";
@@ -440,7 +440,7 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
             </div>
             <div><strong>{!heroPending && overall.mape_pct != null ? Number(overall.mape_pct).toFixed(2) + "%" : "—"}</strong><span>average miss (percentage, scale-free)</span></div>
             <div><strong>{!heroPending && overall.baseline_mape_pct != null ? Number(overall.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><span>last-close persistence, same set</span></div>
-            <div><strong>{!heroPending && overall.improvement_vs_persistence_pct != null ? Number(overall.improvement_vs_persistence_pct).toFixed(1) + "%" : "—"}</strong><span>smaller miss than persistence</span></div>
+            <div><strong>{heroPending ? "—" : missParts(overall.improvement_vs_persistence_pct).value}</strong><span>{missParts(overall.improvement_vs_persistence_pct).label}</span></div>
           </div>
           <p className="hero-evidence-source" data-testid="record-source-line">
             {usesDemoRecord
@@ -462,9 +462,11 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
               {breakdown.excluding_newest_slate?.scored
                 ? `Without that slate the record is ${breakdown.excluding_newest_slate.scored} forecasts at ${Number(breakdown.excluding_newest_slate.model_direction_pct ?? 0).toFixed(1)}% against ${Number(breakdown.excluding_newest_slate.baseline_direction_pct ?? 0).toFixed(1)}% always-up. `
                 : ""}
-              {breakdown.concentration?.symbols_scored
+              {breakdown.concentration?.symbols_scored && Number(overall.improvement_vs_persistence_pct) > 0
                 ? `The smaller miss is carried by a few names: ${breakdown.concentration.symbols_beating_baseline} of ${breakdown.concentration.symbols_scored} symbols beat persistence, and the top three account for ${breakdown.concentration.top3_share_of_advantage_pct}% of the whole advantage.`
-                : ""}
+                : breakdown.concentration?.symbols_scored
+                  ? `${breakdown.concentration.symbols_beating_baseline} of ${breakdown.concentration.symbols_scored} symbols beat persistence, which is not enough of them to carry the miss below it.`
+                  : ""}
             </p>
           )}
           <p className="hero-evidence-rule">
