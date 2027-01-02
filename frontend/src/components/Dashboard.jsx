@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { greetingFor } from "../lib/greeting.js";
+import { missParts } from "../lib/missWords";
 import { api } from "../lib/api";
 import { FALLBACK_SYMBOLS, IS_DEMO } from "../config";
 import Brand from "./Brand";
@@ -385,7 +386,7 @@ export default function Dashboard({ user, onSignOut }) {
                 <p className="eyebrow">TRACK RECORD</p>
                 <div className="metric-row">
                   <article className="metric-lead"><span>Average miss</span><strong>{trackRecord?.mape_pct != null ? Number(trackRecord.mape_pct).toFixed(2) + "%" : "—"}</strong><small>{trackRecordScope}</small></article>
-                  <article><span>Last-close persistence, same set</span><strong>{trackRecord?.baseline_mape_pct != null ? Number(trackRecord.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><small>{trackRecord?.improvement_vs_persistence_pct != null ? Number(trackRecord.improvement_vs_persistence_pct).toFixed(1) + "% smaller miss than persistence" : "Percentage error, same scored set"}</small></article>
+                  <article><span>Last-close persistence, same set</span><strong>{trackRecord?.baseline_mape_pct != null ? Number(trackRecord.baseline_mape_pct).toFixed(2) + "%" : "—"}</strong><small>{trackRecord?.improvement_vs_persistence_pct != null ? missParts(trackRecord.improvement_vs_persistence_pct).value + " " + missParts(trackRecord.improvement_vs_persistence_pct).label : "Percentage error, same scored set"}</small></article>
                   <article><span>Direction, for completeness</span><strong>{trackRecord?.directional_accuracy_pct != null ? trackRecord.directional_accuracy_pct.toFixed(1) + "%" : "—"}</strong><small>{trackRecord?.baseline_directional_accuracy_pct != null ? (trackRecord.directional_accuracy_pct < trackRecord.baseline_directional_accuracy_pct ? "below the " + Number(trackRecord.baseline_directional_accuracy_pct).toFixed(1) + "% always-up baseline; no skill shown" : "always-up baseline " + Number(trackRecord.baseline_directional_accuracy_pct).toFixed(1) + "%; no like-for-like skill claim") : "Always-up baseline unavailable"}</small></article>
                   <article><span>Stored records shown</span><strong>{!historyLoaded ? "…" : historyError ? "—" : history.length}</strong><small>{!historyLoaded ? "Loading stored records" : historyError ? "Could not load; reload to retry" : "Latest up to 100; pending included"}</small></article>
                 </div>

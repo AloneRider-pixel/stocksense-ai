@@ -11,3 +11,19 @@ export function missComparison(gainPct) {
   const size = Math.abs(gain).toFixed(1);
   return gain > 0 ? `a ${size}% smaller miss than persistence` : `a ${size}% larger miss than persistence`;
 }
+
+// The hero and the dashboard show the figure and the words in separate elements, so they need
+// the same decision split in two: the magnitude goes in the number, the direction goes in the
+// label. "-1.0%" over the words "smaller miss than persistence" is the same lie as the
+// one-sentence version, in a larger font.
+export function missParts(gainPct) {
+  if (gainPct == null || Number.isNaN(Number(gainPct))) {
+    return { value: "\u2014", label: "miss against persistence" };
+  }
+  const gain = Number(gainPct);
+  if (Math.abs(gain) < 0.05) return { value: "0.0%", label: "the same miss as persistence" };
+  return {
+    value: Math.abs(gain).toFixed(1) + "%",
+    label: gain > 0 ? "smaller miss than persistence" : "larger miss than persistence",
+  };
+}
