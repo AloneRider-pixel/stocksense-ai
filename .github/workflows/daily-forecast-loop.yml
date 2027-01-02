@@ -213,7 +213,15 @@ jobs:
             if ! request POST "$API/predict" "$BODY"; then
               echo "::error::$S predict returned $CODE: $(head -c 300 "$OUT" 2>/dev/null)"; FAILED=$((FAILED + 1)); continue
             fi
-            echo "$S predict $CODE basis $BASIS"
+            CHG=$(jq -r '.expected_change_pct // empty' "$OUT" 2>/dev/null || true)
+            if [ -n "$CHG" ]; then
+              if awk -v c="$CHG" 'BEGIN{exit !(c > 0)}'; then CALLS_UP=$((CALLS_UP + 1));
+              elif awk -v c="$CHG" 'BEGIN{exit !(c < 0)}'; then CALLS_DOWN=$((CALLS_DOWN + 1));
+              else CALLS_FLAT=$((CALLS_FLAT + 1)); fi
+              echo "$S predict $CODE basis $BASIS call ${CHG}%"
+            else
+              echo "$S predict $CODE basis $BASIS call unknown"
+            fi
             sleep 2
           done
 
@@ -223,6 +231,14 @@ jobs:
           # slate a session behind is the failure this exists to remove.
           RETRIED=0
           LAG=0
+          # The model's up/down call ratio, counted per slate rather than reconstructed by hand
+          # later. On 2 January the record fell 5.2 points behind the baseline and the whole
+          # drop was one session where the model called down on 20 of 27 forecasts while the
+          # market rose for 15 of 24. A ratio nobody counts is a story; this makes it a number
+          # that arrives with every slate.
+          CALLS_UP=0
+          CALLS_DOWN=0
+          CALLS_FLAT=0
           if [ -s /tmp/basis.txt ]; then
             MAXBASIS=$(awk '{print $2}' /tmp/basis.txt | sort | tail -1)
             awk -v m="$MAXBASIS" '$2 < m {print $1}' /tmp/basis.txt > /tmp/laggards.txt || true
@@ -249,6 +265,12 @@ jobs:
                     BODY=$(jq -c --arg s "$S" '{symbol:$s, history:.}' "$OUT")
                     if request POST "$API/predict" "$BODY"; then
                       RETRIED=$((RETRIED + 1))
+                      CHG=$(jq -r '.expected_change_pct // empty' "$OUT" 2>/dev/null || true)
+                      if [ -n "$CHG" ]; then
+                        if awk -v c="$CHG" 'BEGIN{exit !(c > 0)}'; then CALLS_UP=$((CALLS_UP + 1));
+                        elif awk -v c="$CHG" 'BEGIN{exit !(c < 0)}'; then CALLS_DOWN=$((CALLS_DOWN + 1));
+                        else CALLS_FLAT=$((CALLS_FLAT + 1)); fi
+                      fi
                       echo "  $S retry predict $CODE basis $BASIS2"
                     else
                       echo "::error::$S retry predict returned $CODE"; FAILED=$((FAILED + 1))
@@ -264,7 +286,7 @@ jobs:
           # reconstruct it from step timings: how many symbols were asked for, how many came
           # back with a basis, the newest basis, how many were behind it, how many retries
           # wrote a forecast, and how many failures were counted.
-          echo "loop summary: asked=$(echo $SYMBOLS | wc -w) with_basis=$(wc -l < /tmp/basis.txt | tr -d ' ') newest_basis=${NEWEST:-none} laggards=$LAG retried=$RETRIED failed=$FAILED"
+          echo "loop summary: asked=$(echo $SYMBOLS | wc -w) with_basis=$(wc -l < /tmp/basis.txt | tr -d ' ') newest_basis=${NEWEST:-none} laggards=$LAG retried=$RETRIED failed=$FAILED calls_up=$CALLS_UP calls_down=$CALLS_DOWN calls_flat=$CALLS_FLAT"
 
           # A green run that wrote nothing because the feed stopped is how three days pass
           # unnoticed. The newest bar seen is compared with the newest session the NSE calendar
