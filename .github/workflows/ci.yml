@@ -112,6 +112,10 @@ jobs:
         working-directory: frontend
         run: node tests/greeting.mjs
 
+      - name: Test that the miss comparison follows the sign of the number
+        working-directory: frontend
+        run: node tests/miss-words.mjs
+
       - name: Install browser for offline startup regressions
         working-directory: frontend
         run: npx playwright install --with-deps chromium

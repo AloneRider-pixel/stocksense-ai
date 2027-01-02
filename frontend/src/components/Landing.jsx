@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { missComparison } from "../lib/missWords";
 import { GITHUB_URL, IS_DEMO } from "../config";
 import Brand from "./Brand";
 import bundled from "../data/lastGood.json";
@@ -333,10 +334,12 @@ export default function Landing({ onSignIn, onRegister, onDemo, demoBusy, demoEr
         : "The forecasts below are stored before their outcomes exist; the record that scores them appears once there are enough of them.";
     }
     const miss = overall.baseline_mape_pct != null ? `${Number(overall.baseline_mape_pct).toFixed(2)}%` : "-";
-    const gain = overall.improvement_vs_persistence_pct != null ? `${Number(overall.improvement_vs_persistence_pct).toFixed(1)}%` : "-";
+    // The adjective follows the sign, not the template: a negative improvement is a larger
+    // miss, and the page printed "-1.0% smaller miss than persistence" until this changed.
+    const gain = missComparison(overall.improvement_vs_persistence_pct);
     const modelDir = overall.directional_accuracy_pct != null ? Number(overall.directional_accuracy_pct).toFixed(1) : null;
     const baseDir = overall.baseline_directional_accuracy_pct != null ? Number(overall.baseline_directional_accuracy_pct).toFixed(1) : null;
-    const head = `${scored} scored, ${miss} last-close persistence, ${gain} smaller miss than persistence.`;
+    const head = `${scored} scored, ${miss} last-close persistence, ${gain}.`;
     if (modelDir == null || baseDir == null) return head;
     // Direction needs the margin, not just the sign. 52.1% against 51.5% on 167 scored is a
     // 0.6-point gap, and calling that "ahead" claims a skill the sample cannot support; the
