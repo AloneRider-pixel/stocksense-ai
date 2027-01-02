@@ -3,7 +3,7 @@
 // fixed in the template instead of following the number. A test that only covered the
 // positive case is what let that through, so every case here is one the page can print.
 import assert from "node:assert/strict";
-import { missComparison } from "../src/lib/missWords.js";
+import { missComparison, missParts } from "../src/lib/missWords.js";
 
 assert.equal(missComparison(2.2), "a 2.2% smaller miss than persistence");
 assert.equal(missComparison(-1.04), "a 1.0% larger miss than persistence");
@@ -18,3 +18,12 @@ assert.ok(!missComparison(5).includes("larger"), "a positive improvement must ne
 assert.ok(!/\d/.test(missComparison(0)) || missComparison(0).includes("same"), "a tie carries no direction");
 
 console.log("PASS the miss comparison follows the sign of the number");
+
+// The hero and the dashboard split the figure from the words, and the same rule has to hold
+// there: the number carries the size, the label carries the direction.
+assert.deepEqual(missParts(-1.04), { value: "1.0%", label: "larger miss than persistence" });
+assert.deepEqual(missParts(2.2), { value: "2.2%", label: "smaller miss than persistence" });
+assert.deepEqual(missParts(0), { value: "0.0%", label: "the same miss as persistence" });
+assert.ok(!missParts(-1.04).value.includes("-"), "the size is a magnitude, the label carries the direction");
+assert.ok(!missParts(-1.04).label.includes("smaller"), "a negative improvement must never read as smaller");
+console.log("PASS the hero and dashboard split follows the sign too");
