@@ -59,3 +59,13 @@ The 2027 calendar is the worked example. `CALENDAR_YEARS` covered 2026 only, and
 The fix was not a loosened calendar and not a weekday guess. It was NSE's own published 2027 holiday list, cited above `NSE_HOLIDAYS_2027`, with the weekend dates and the muhurat note carried as the exchange writes them. Within a day of that landing the loop stored forecasts again and the slate moved to 2027-01-01.
 
 The general rule, because the same pressure will arrive at every fail-closed check in this product: a check that refuses to guess is doing its job, and a red run is the check telling the truth. Silence it by sourcing the data it needs, or leave it red and say why. The one thing not to do is teach it to guess, because a wrong session labelled confidently is worse than a stored nothing.
+
+## The exchange's own file is the better source, and the aggregator is the copy
+
+Checked on 2 January 2027 with one live fetch of the NSE Bhavcopy, no retries and no cookie handling: the file for 2026-12-31 held 2,997 equity rows and answered in 0.4 seconds; the file for 2027-01-01 held 2,993 rows in 0.1 seconds; and 2026-12-25, a holiday, came back as a clean skip whose reason says "no file for that session (holiday, or not published yet)". The closes are the exchange's own: RELIANCE 1231.0, TCS 2518.9, INFY 1086.4, SBIN 1083.0, ITC 296.3, LT 4200.0 for 31 December, which are the same numbers the app already held from the aggregator.
+
+So the Bhavcopy is the authoritative source and the aggregator is a copy of it. The order of preference is therefore Bhavcopy first, aggregator as the fallback - not the reverse - once the Bhavcopy has survived a handful of sessions in the loop. Until then it runs behind the current provider so that a failure costs nothing.
+
+Two rules for the fetcher, both from the way it is used rather than from caution: one GET per session, because the file is published once and the session is over, so there is nothing to poll; and no retry loop, because a 429 that is never provoked is a problem that never happens. A failed fetch logs its reason and waits for the next scheduled run.
+
+A GitHub runner IP is not an ordinary client either. Any workflow that talks to this API must treat 429 as its own state with its own backoff rather than as "not ready yet", or it will fail intermittently and report the wrong reason.
